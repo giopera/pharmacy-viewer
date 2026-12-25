@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Farmacie (PCS) · Farmacie, parafarmacie e OpenStreetMap</title>
+  <meta name="description" content="Confronto tra le farmacie e parafarmacie del Ministero della Salute e OpenStreetMap.">
+  <script>/* Tema scelto su un sito di giope.re, altrimenti quello del sistema (vedi ui.js). */
+    document.documentElement.dataset.theme = (document.cookie.match(/(?:^|; )giope_theme=(light|dark)/) || [])[1]
+      || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-site="pharmacies">
+  <main id="map"></main>
+
+  <!-- ui.js aggiunge testata, elenco dei siti, ricerca, stato dei dati e dettagli. -->
+  <aside id="panel" class="panel">
+    <div id="panel-body" class="panel-body">
+      <section id="legend" aria-label="Legenda e filtri">
+        <div id="legend-compare"></div>
+      </section>
+      <div id="about">
+        <p><b>PCS, Pharmacies Completeness Status:</b> le farmacie e le parafarmacie del Ministero della Salute confrontate con OpenStreetMap.
+          I cerchi sono farmacie, i quadrati parafarmacie. I simboli sbiaditi hanno una posizione solo approssimativa.</p>
+        <p>Dati: Ministero della Salute, <a href="https://www.dati.salute.gov.it/it/dataset/farmacie/">farmacie</a> e
+          <a href="https://www.dati.salute.gov.it/it/dataset/parafarmacie/">parafarmacie</a>
+          (<a href="https://www.dati.gov.it/iodl/2.0/">IODL 2.0</a>); © <a href="https://www.openstreetmap.org/copyright">contributori di OpenStreetMap</a> (ODbL).</p>
+        <p><a id="dump" href="#">Ultima esportazione (.osm.pbf)</a> · <a href="https://github.com/giopera/pharmacy-viewer">Codice sorgente</a></p>
+      </div>
+    </div>
+  </aside>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="ui.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

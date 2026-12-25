@@ -27,7 +27,7 @@ type Data struct {
 	HasClosed bool
 }
 
-func fetch(ctx context.Context, cfg *config.Config, u string) ([]byte, error) {
+func fetch(ctx context.Context, c *http.Client, u string) ([]byte, error) {
 	var last error
 	for attempt := 0; attempt < 3; attempt++ {
 		if attempt > 0 {
@@ -41,7 +41,7 @@ func fetch(ctx context.Context, cfg *config.Config, u string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		resp, err := netx.Client(cfg.UserAgent, 5*time.Minute).Do(req)
+		resp, err := c.Do(req)
 		if err != nil {
 			last = err
 			continue
@@ -102,11 +102,12 @@ func datasets(cfg *config.Config) []dataset {
 // fetchMinistry reads the Ministry's files. It returns nil when the files are
 // the ones already imported (known: extraction by kind).
 func fetchMinistry(ctx context.Context, cfg *config.Config, known map[string]any) (*Data, error) {
+	c := netx.RSAClient(cfg.UserAgent, 5*time.Minute)
 	d := &Data{Source: "ministero", Extraction: map[string]string{}, HasClosed: true}
 	links := map[string]string{}
 	fresh := false
 	for _, s := range datasets(cfg) {
-		page, err := fetch(ctx, cfg, s.page)
+		page, err := fetch(ctx, c, s.page)
 		if err != nil {
 			return nil, err
 		}
@@ -121,7 +122,7 @@ func fetchMinistry(ctx context.Context, cfg *config.Config, known map[string]any
 		return nil, nil
 	}
 	for _, s := range datasets(cfg) {
-		b, err := fetch(ctx, cfg, links[s.kind])
+		b, err := fetch(ctx, c, links[s.kind])
 		if err != nil {
 			return nil, err
 		}
@@ -137,7 +138,8 @@ func fetchMinistry(ctx context.Context, cfg *config.Config, known map[string]any
 
 // fetchATP reads the same data as collected every week by All The Places.
 func fetchATP(ctx context.Context, cfg *config.Config) (*Data, error) {
-	b, err := fetch(ctx, cfg, cfg.ATPLatestURL)
+	c := netx.Client(cfg.UserAgent, 5*time.Minute)
+	b, err := fetch(ctx, c, cfg.ATPLatestURL)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +151,7 @@ func fetchATP(ctx context.Context, cfg *config.Config) (*Data, error) {
 	}
 	d := &Data{Source: "alltheplaces", Extraction: map[string]string{}}
 	for _, s := range datasets(cfg) {
-		b, err := fetch(ctx, cfg, strings.TrimSuffix(run.OutputURL, ".zip")+"/"+s.spider+".geojson")
+		b, err := fetch(ctx, c, strings.TrimSuffix(run.OutputURL, ".zip")+"/"+s.spider+".geojson")
 		if err != nil {
 			return nil, err
 		}

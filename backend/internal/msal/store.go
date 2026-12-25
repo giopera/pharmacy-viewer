@@ -41,7 +41,12 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, force bool
 		if aerr != nil {
 			return false, fmt.Errorf("%w; All The Places: %v", err, aerr)
 		}
-		d = atp
+		if ok, serr := Store(ctx, cfg, pool, atp, force); serr != nil || !ok {
+			return ok, serr
+		}
+		return true, db.SetState(ctx, pool, "msal.warning", map[string]any{
+			"message": "Ministry's site not available, data from All The Places", "error": err.Error(), "at": pyval.IsoNow(),
+		})
 	}
 	if d == nil {
 		return false, nil // nothing new

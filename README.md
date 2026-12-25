@@ -31,6 +31,9 @@ extraction in one transaction. Rows with an end of validity are not active: they
 which codes have been closed. A list smaller than 80 % of the previous one is refused
 (`MSAL_MIN_RATIO`), and `/v1/status` shows a warning.
 
+The Ministry's server only accepts the RSA key exchange, which Go no longer offers by default:
+`netx.RSAClient` turns it on for those requests, with the usual certificate checks.
+
 **Fallback.** [All The Places](https://www.alltheplaces.xyz/) collects the same active rows every
 week. The worker uses it when the Ministry's site fails and there is no data yet, or the
 data is older than `MSAL_FALLBACK_DAYS` (10). It has no closed codes.

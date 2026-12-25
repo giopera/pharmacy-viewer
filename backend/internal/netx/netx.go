@@ -3,6 +3,7 @@ package netx
 
 import (
 	"crypto/md5"
+	"crypto/tls"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -16,8 +17,27 @@ import (
 
 // Client returns an HTTP client sending the given User-Agent.
 func Client(userAgent string, timeout time.Duration) *http.Client {
+	return client(userAgent, timeout, nil)
+}
+
+// RSAClient is a Client that also accepts the RSA key exchange, which Go no
+// longer offers by default. The Ministry's server (www.dati.salute.gov.it)
+// supports nothing else. Certificates are verified as usual; what is lost is
+// forward secrecy, which does not matter for public files.
+func RSAClient(userAgent string, timeout time.Duration) *http.Client {
+	suites := []uint16{tls.TLS_RSA_WITH_AES_256_GCM_SHA384, tls.TLS_RSA_WITH_AES_128_GCM_SHA256}
+	for _, s := range tls.CipherSuites() {
+		suites = append(suites, s.ID)
+	}
+	return client(userAgent, timeout, &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: suites})
+}
+
+func client(userAgent string, timeout time.Duration, tc *tls.Config) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	if tc != nil {
+		tr.TLSClientConfig = tc
+	}
 	return &http.Client{Timeout: timeout, Transport: uaTransport{ua: userAgent, rt: tr}}
 }
 

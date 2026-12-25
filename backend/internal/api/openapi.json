@@ -1,0 +1,176 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PCS API (Pharmacies Completeness Status)",
+    "version": "0.1.0",
+    "description": "Comparison of the Italian pharmacies and parapharmacies (Ministero della Salute open data, IODL 2.0) with OpenStreetMap (ODbL)."
+  },
+  "paths": {
+    "/v1/stations": {
+      "get": {
+        "summary": "Comparison results in a bounding box (GeoJSON), clustered when too many",
+        "parameters": [
+          {
+            "name": "bbox",
+            "in": "query",
+            "required": true,
+            "description": "minLon,minLat,maxLon,maxLat",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "description": "comma-separated match types: ref, vat, near, probable, msal_only, osm_only",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tags",
+            "in": "query",
+            "required": false,
+            "description": "comma-separated tag statuses: ok, missing, conflict",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kinds",
+            "in": "query",
+            "required": false,
+            "description": "comma-separated: farmacia, parafarmacia",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ambiguous",
+            "in": "query",
+            "required": false,
+            "description": "true or false",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "substring of the Ministry or OSM name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "max features (default 4000)",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "grid",
+            "in": "query",
+            "required": false,
+            "description": "cluster cells across the bbox (default 48)",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GeoJSON FeatureCollection"
+          }
+        }
+      }
+    },
+    "/v1/stations/{id}": {
+      "get": {
+        "summary": "Full record: Ministry tags, OSM tags, differences, candidates",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "msal:<ref:msal> or osm:n123",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GeoJSON Feature"
+          },
+          "404": {
+            "description": "not found"
+          }
+        }
+      }
+    },
+    "/v1/stats": {
+      "get": {
+        "summary": "Counts per match type, or per match type within each region",
+        "parameters": [
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "description": "match_type or region",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "match_type",
+                "region"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/v1/status": {
+      "get": {
+        "summary": "Data freshness: Ministry extraction, OSM feed, last rebuild, errors",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/v1/dumps/latest.osm.pbf": {
+      "get": {
+        "summary": "Latest comparison as an OSM PBF (msal:*, osm:*, match:* tags)",
+        "responses": {
+          "200": {
+            "description": "PBF file"
+          },
+          "404": {
+            "description": "no export yet"
+          }
+        }
+      }
+    },
+    "/v1/unplaced": {
+      "get": {
+        "summary": "Shops without coordinates in the Ministry's data and not found on OSM",
+        "responses": {
+          "200": {
+            "description": "{total, rows: [{ref, kind, tags}]}"
+          }
+        }
+      }
+    }
+  }
+}

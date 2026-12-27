@@ -630,11 +630,9 @@
   }
 
   function badges(d) {
-    // Titolo al passaggio del mouse; UI.badge sceglie sfondo e testo leggibili.
-    const badge = (label, color, desc) => `<span title="${esc(desc)}">${UI.badge(label, color)}</span>`;
-    const out = [badge(NAME[d.match_type], COLOR[d.match_type], DESC[d.match_type])];
-    if (d.tag_status) out.push(badge(NAME[d.tag_status], d.tag_status === "ok" ? COLOR.near : TAG_COLOR[d.tag_status], DESC[d.tag_status]));
-    if (d.ambiguous) out.push(badge("Ambigua", AMB_COLOR, AMB_DESC));
+    const out = [UI.badge(NAME[d.match_type], COLOR[d.match_type], DESC[d.match_type])];
+    if (d.tag_status) out.push(UI.badge(NAME[d.tag_status], d.tag_status === "ok" ? COLOR.near : TAG_COLOR[d.tag_status], DESC[d.tag_status]));
+    if (d.ambiguous) out.push(UI.badge("Ambigua", AMB_COLOR, AMB_DESC));
     return out.join(" ");
   }
 

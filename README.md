@@ -132,6 +132,11 @@ key in `web/config.js` (without a key, or when MapTiler refuses it, the official
 are used). Test locally with `python -m http.server -d web 5173` and
 `http://localhost:5173/?api=http://localhost:8088`.
 
+Lines from the Ministry's position to the OSM object are drawn only up to 500 m; longer ones
+appear for the pharmacy open in the details. An open pharmacy is in the address and can be shared:
+`?r=msal:2756`, or `?r=n123` for an object only on OSM. The completeness figure counts the whole
+Ministry list, including the shops without a position, which are not on the map.
+
 `web/ui.css` and `web/ui.js` are the same files in all the map sites. After a change, copy both
 files to the other repositories.
 

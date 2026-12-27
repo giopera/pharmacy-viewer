@@ -29,16 +29,13 @@
     ["osm_only", "#64748b", "Solo OSM", "Su OpenStreetMap, senza un codice attivo del Ministero abbinato"],
   ];
   const TAGS = [
-    ["ok", "#ffffff", "Tag Coerenti", "Nessuna differenza, o solo valori equivalenti"],
+    ["ok", "#4ade80", "Tag Coerenti", "Nessuna differenza, o solo valori equivalenti"],
     ["missing", "#f59e0b", "Tag Mancanti Su OSM", "OSM non ha alcuni tag ricavati dai dati del Ministero"],
     ["conflict", "#e11d48", "Tag In Conflitto", "Valori diversi: codice ref:msal (spesso uno vecchio), partita IVA o tipo di farmacia"],
     ["none", "#cbd5e1", "Senza Confronto", "Solo Ministero o solo OSM: niente da confrontare"],
   ];
-  const AMB = [
-    ["1", "#7c3aed", "Ambigua", "Altri oggetti OSM vicini sono candidati altrettanto plausibili"],
-    ["0", "#94a3b8", "Univoca", "Un solo candidato plausibile"],
-  ];
   const AMB_COLOR = "#7c3aed";
+  const AMB_DESC = "Altri oggetti OSM vicini sono candidati altrettanto plausibili";
   const COLOR = Object.fromEntries(MATCH.map(([t, c]) => [t, c]));
   const NAME = Object.fromEntries([...MATCH, ...TAGS].map(([t, , n]) => [t, n]));
   const DESC = Object.fromEntries([...MATCH, ...TAGS].map(([t, , , d]) => [t, d]));
@@ -46,15 +43,16 @@
   const OSM_TYPE = { n: "node", w: "way", r: "relation" };
   const NUM = new Intl.NumberFormat("it-IT");
   const PCT = new Intl.NumberFormat("it-IT", { style: "percent", maximumFractionDigits: 1 });
+  const PCT0 = new Intl.NumberFormat("it-IT", { style: "percent", maximumFractionDigits: 0 });
   const DATE_FMT = new Intl.DateTimeFormat("it-IT", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Rome" });
   const DAY_FMT = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Rome" });
 
-  // Filtri: chiavi "k:<tipo>", "m:<abbinamento>", "t:<tag>", "a:<0|1>". Una farmacia è visibile
-  // se tutte le sue categorie sono attive.
-  const ALL_KEYS = [...KIND.map(([t]) => "k:" + t), ...MATCH.map(([t]) => "m:" + t), ...TAGS.map(([t]) => "t:" + t), ...AMB.map(([t]) => "a:" + t)];
+  // Filtri: chiavi "k:<tipo>", "m:<abbinamento>", "t:<tag>". Una farmacia è visibile se tutte
+  // le sue categorie sono attive. "a:0" manca quando si mostrano solo le ambigue.
+  const ALL_KEYS = [...KIND.map(([t]) => "k:" + t), ...MATCH.map(([t]) => "m:" + t), ...TAGS.map(([t]) => "t:" + t), "a:0"];
   const saved = JSON.parse(localStorage.getItem("pv-filters") || "null");
   const enabled = new Set((saved || ALL_KEYS).filter((k) => ALL_KEYS.includes(k)));
-  const passes = (k, m, t, a) => enabled.has("k:" + k) && enabled.has("m:" + m) && enabled.has("t:" + (t || "none")) && enabled.has("a:" + (a ? 1 : 0));
+  const passes = (k, m, t, a) => enabled.has("k:" + k) && enabled.has("m:" + m) && enabled.has("t:" + (t || "none")) && (a || enabled.has("a:0"));
   const parseCombo = (key) => { const [m, t, a, k] = key.split("|"); return [k, m, t || null, a === "1"]; };
 
   // ---------------------------------------------------------------- legenda
@@ -62,23 +60,27 @@
   // Al passaggio del mouse: descrizione e totale in Italia.
   const legendEl = document.getElementById("legend-compare");
   const legendItems = {};
+  function toggle(key, on) {
+    on ? enabled.add(key) : enabled.delete(key);
+    localStorage.setItem("pv-filters", JSON.stringify([...enabled]));
+    render(); // i filtri lavorano sui dati già scaricati: nessuna nuova richiesta
+  }
+  const ACTION = ["m:msal_only", "t:missing", "t:conflict"]; // voci su cui c'è da lavorare
   function legendGroup(title, prefix, items, swatch) {
     const h = document.createElement("div");
     h.className = "lg-title";
-    h.textContent = title;
+    h.innerHTML = title;
     legendEl.appendChild(h);
     for (const [t, color, name, desc] of items) {
       const key = prefix + t;
       const btn = document.createElement("button");
-      btn.className = "lg-item";
+      btn.className = ACTION.includes(key) ? "lg-item act" : "lg-item";
       btn.type = "button";
       btn.setAttribute("aria-pressed", String(enabled.has(key)));
       btn.innerHTML = `${swatch(t, color)}<span class="name">${name}</span><span class="lg-n"></span><span class="tip">${desc}</span>`;
       btn.addEventListener("click", () => {
-        enabled.has(key) ? enabled.delete(key) : enabled.add(key);
+        toggle(key, !enabled.has(key));
         btn.setAttribute("aria-pressed", String(enabled.has(key)));
-        localStorage.setItem("pv-filters", JSON.stringify([...enabled]));
-        render(); // i filtri lavorano sui dati già scaricati: nessuna nuova richiesta
       });
       legendItems[key] = btn;
       legendEl.appendChild(btn);
@@ -89,6 +91,7 @@
   function showAll() {
     ALL_KEYS.forEach((k) => enabled.add(k));
     Object.values(legendItems).forEach((b) => b.setAttribute("aria-pressed", "true"));
+    showSwitch();
     localStorage.removeItem("pv-filters");
     updateFilteredBadge();
     render();
@@ -96,13 +99,22 @@
   const updateFilteredBadge = () => UI.setFiltered(filtersActive(), showAll);
   legendEl.addEventListener("click", () => setTimeout(updateFilteredBadge));
 
+  // Quasi tutte hanno un solo candidato: un interruttore al posto di due voci.
+  const ambRow = document.createElement("button");
+  ambRow.type = "button";
+  ambRow.className = "lg-item lg-switch";
+  ambRow.setAttribute("role", "switch");
+  ambRow.innerHTML = `<span class="swatch halo"></span><span class="name">Solo Ambigue</span><span class="lg-n"></span><span class="tip">${AMB_DESC}</span>`;
+  const showSwitch = () => ambRow.setAttribute("aria-checked", String(!enabled.has("a:0")));
+  showSwitch();
+  ambRow.addEventListener("click", () => { toggle("a:0", !enabled.has("a:0")); showSwitch(); });
   updateFilteredBadge();
 
-  legendGroup("Tipo", "k:", KIND, (t, c) => `<span class="swatch ${t}" style="background:${c}"></span>`);
-  legendGroup("Abbinamento", "m:", MATCH, (t, c) => `<span class="swatch" style="background:${c}"></span>`);
+  legendGroup('Tipo <span class="lg-scope">in Italia</span>', "k:", KIND, (t, c) => `<span class="swatch ${t}" style="background:${c}"></span>`);
+  legendGroup("Abbinamento", "m:", MATCH, (t, c) => `<span class="swatch${t === "msal_only" ? " plus" : ""}" style="background:${c}"></span>`);
   legendGroup("Tag", "t:", TAGS, (t, c) =>
-    `<span class="swatch ring${t === "none" ? " none" : ""}" style="border-color:${t === "ok" ? "#4ade80" : c}"></span>`);
-  legendGroup("Candidati", "a:", AMB, (t, c) => `<span class="swatch ${t === "1" ? "halo" : "plain"}"></span>`);
+    `<span class="swatch ring${t === "none" ? " none" : ""}" style="border-color:${c}"></span>`);
+  legendEl.append(ambRow);
 
   document.getElementById("dump").href = `${API}/v1/dumps/latest.osm.pbf`;
 
@@ -110,6 +122,15 @@
   const map = UI.createMap(cfg);
 
   const empty = { type: "FeatureCollection", features: [] };
+  // I collegamenti lunghi attraversano la città con gli estremi fuori vista: si vedono solo
+  // per la farmacia aperta nei dettagli.
+  const FAR_M = 500;
+  let selected = "";
+  const linkFilter = () => ["any", ["!", ["get", "far"]], ["==", ["get", "id"], selected]];
+  function select(id) {
+    selected = id;
+    for (const l of ["links", "arrows"]) if (map.getLayer(l)) map.setFilter(l, linkFilter());
+  }
   const colorExpr = ["match", ["get", "match_type"], ...MATCH.flatMap(([t, c]) => [t, c]), "#000"];
   const linkColor = ["case", ["get", "alt"], AMB_COLOR, colorExpr];
 
@@ -132,7 +153,7 @@
   }
 
   // Simbolo delle parafarmacie: quadrato con il bordo del colore dello stato dei tag.
-  function squareImage(color, border, width) {
+  function squareImage(color, border, width, plus) {
     const r = ARROW.ratio, n = 20 * r, w = width * 1.35 * r, c = document.createElement("canvas");
     c.width = c.height = n;
     const g = c.getContext("2d");
@@ -140,6 +161,22 @@
     g.beginPath(); g.roundRect(0, 0, n, n, 4.5 * r); g.fill();
     g.fillStyle = color;
     g.beginPath(); g.roundRect(w, w, n - 2 * w, n - 2 * w, 2.5 * r); g.fill();
+    if (plus) drawPlus(g, n, 5 * r);
+    return g.getImageData(0, 0, n, n);
+  }
+
+  // "+" bianco nei punti che mancano su OSM: si distinguono anche senza vedere i colori.
+  function drawPlus(g, size, arm) {
+    const c = size / 2, t = arm * 0.42;
+    g.fillStyle = "#fff";
+    g.fillRect(c - arm, c - t / 2, arm * 2, t);
+    g.fillRect(c - t / 2, c - arm, t, arm * 2);
+  }
+  function plusImage() {
+    const n = 12 * ARROW.ratio, c = document.createElement("canvas");
+    c.width = c.height = n;
+    const g = c.getContext("2d");
+    drawPlus(g, n, 5 * ARROW.ratio);
     return g.getImageData(0, 0, n, n);
   }
 
@@ -149,24 +186,25 @@
   map.on("styleimagemissing", ({ id }) => {
     if (map.hasImage(id)) return;
     if (ARROWS[id]) map.addImage(id, arrowImage(ARROWS[id]), { pixelRatio: ARROW.ratio });
+    if (id === "plus") map.addImage(id, plusImage(), { pixelRatio: ARROW.ratio });
     const [para, match, tag] = id.split("-");
     if (para !== "para") return;
-    const flagged = tag === "missing" || tag === "conflict";
-    map.addImage(id, squareImage(COLOR[match], flagged ? TAG_COLOR[tag] : "#fff", flagged ? 3 : 1.5), { pixelRatio: ARROW.ratio });
+    const compared = tag !== "none";
+    map.addImage(id, squareImage(COLOR[match], compared ? TAG_COLOR[tag] : "#fff", compared ? 3 : 1.5, match === "msal_only"), { pixelRatio: ARROW.ratio });
   });
 
   map.on("load", () => {
     for (const id of ["stations", "links", "arrows", "osmpos"]) map.addSource(id, { type: "geojson", data: empty });
 
     // Linea continua Ministero → OSM con la punta di freccia sull'oggetto OSM.
-    map.addLayer({ id: "links", type: "line", source: "links",
+    map.addLayer({ id: "links", type: "line", source: "links", filter: linkFilter(),
       layout: { "line-cap": "round" },
       paint: { "line-color": linkColor, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.5, 16, 2.5, 20, 3.5] } });
     // Tutto è calcolato dal motore della mappa a ogni fotogramma, così punta, linea e
     // nodo restano allineati anche durante lo zoom. La punta tocca il bordo del nodo OSM
     // e si nasconde quando la linea è troppo corta per contenerla.
     const zooms = [13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
-    map.addLayer({ id: "arrows", type: "symbol", source: "arrows", minzoom: 13,
+    map.addLayer({ id: "arrows", type: "symbol", source: "arrows", minzoom: 13, filter: linkFilter(),
       layout: { "icon-image": ["case", ["get", "alt"], "arrow-alt", ["concat", "arrow-", ["get", "match_type"]]],
                 "icon-anchor": "right", "icon-rotate": ["get", "rot"],
                 "icon-rotation-alignment": "map", "icon-pitch-alignment": "map",
@@ -191,9 +229,14 @@
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 5, 13, 7, 17, 10],
         "circle-color": colorExpr,
         "circle-opacity": ["case", ["get", "vague"], 0.45, 1],
-        "circle-stroke-width": ["match", ["get", "tag_status"], ["missing", "conflict"], 3, 1.5],
-        "circle-stroke-color": ["match", ["get", "tag_status"], "missing", TAG_COLOR.missing, "conflict", TAG_COLOR.conflict, "#fff"],
+        "circle-stroke-width": ["match", ["get", "tag_status"], ["ok", "missing", "conflict"], 3, 1.5],
+        "circle-stroke-color": ["match", ["get", "tag_status"], "ok", TAG_COLOR.ok, "missing", TAG_COLOR.missing, "conflict", TAG_COLOR.conflict, "#fff"],
       } });
+    map.addLayer({ id: "plus", type: "symbol", source: "stations",
+      filter: ["all", ["==", ["get", "kind"], "farmacia"], ["==", ["get", "match_type"], "msal_only"]],
+      layout: { "icon-image": "plus", "icon-allow-overlap": true, "icon-ignore-placement": true,
+                "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.55, 13, 0.8, 17, 1.15] },
+      paint: { "icon-opacity": ["case", ["get", "vague"], 0.7, 1] } });
     map.addLayer({ id: "para", type: "symbol", source: "stations", filter: ["==", ["get", "kind"], "parafarmacia"],
       layout: { "icon-image": ["concat", "para-", ["get", "match_type"], "-", ["coalesce", ["get", "tag_status"], "none"]],
                 "icon-allow-overlap": true, "icon-ignore-placement": true,
@@ -211,6 +254,7 @@
     });
     map.on("moveend", update);
     update();
+    if (UI.linkedId) openLinked(UI.linkedId);
   });
 
   // ---------------------------------------------------------------- dati per tile
@@ -314,7 +358,8 @@
   }
 
   function addLink(out, id, mtype, from, to, alt) {
-    const props = { id, match_type: mtype, alt };
+    const far = new maplibregl.LngLat(...from).distanceTo(new maplibregl.LngLat(...to)) > FAR_M;
+    const props = { id, match_type: mtype, alt, far };
     out.links.push({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: [from, to] } });
     out.osmpos.push(UI.withPoint({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: to } }));
     // l0: lunghezza della linea in pixel a zoom 0 (mondo di 512 px), per nascondere la punta se non ci sta.
@@ -410,6 +455,8 @@
       keep.add(sig);
       if (markers.has(sig)) continue;
       const el = pieElement(counts, c.tags, c.amb, total);
+      const [top, topN] = counts.reduce((a, b) => (b[1] > a[1] ? b : a));
+      const label = `${NUM.format(total)} tra farmacie e parafarmacie, ${PCT0.format(topN / total)} ${NAME[top]}. Ingrandisci`;
       el.addEventListener("click", (e) => {
         e.stopPropagation();
         hoverPopup?.remove();
@@ -423,6 +470,7 @@
       });
       el.addEventListener("pointerleave", () => { hoverPopup?.remove(); hoverPopup = null; });
       markers.set(sig, new maplibregl.Marker({ element: el }).setLngLat(center).addTo(map));
+      el.setAttribute("aria-label", label); // dopo addTo, che scrive "Map marker"
     }
     for (const [sig, m] of markers) {
       if (!keep.has(sig)) { m.remove(); markers.delete(sig); }
@@ -431,7 +479,7 @@
 
   // Grafico ad anelli concentrici con il totale al centro:
   //  esterno = abbinamento, centrale = stato dei tag, interno = farmacie ambigue.
-  const PIE_TAG_COLOR = { ok: "#4ade80", missing: TAG_COLOR.missing, conflict: TAG_COLOR.conflict, none: "var(--line)" };
+  const PIE_TAG_COLOR = { ...TAG_COLOR, none: "var(--line)" };
   function ring(r, outer, inner, parts, total) {
     let angle = -Math.PI / 2, out = "";
     const p = (rad, a) => `${(r + rad * Math.cos(a)).toFixed(2)} ${(r + rad * Math.sin(a)).toFixed(2)}`;
@@ -458,9 +506,10 @@
       + `<circle cx="${r}" cy="${r}" r="${(r2 + r3) / 2}" class="track" stroke-width="${r2 - r3}"/>`
       + ring(r, r2, r3, [[AMB_COLOR, amb]], total);
     const size = r * 2;
-    const el = document.createElement("div");
+    const el = document.createElement("button");
+    el.type = "button";
     el.className = "pie";
-    el.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+    el.innerHTML = `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
       <circle cx="${r}" cy="${r}" r="${r}" class="bg"/>${paths}
       <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" font-size="${Math.max(10, Math.round(r3 * 0.68))}">${NUM.format(total)}</text></svg>`;
     return el;
@@ -540,17 +589,20 @@
   // Lo stato di ogni tag arriva dal server (stesse regole usate per le categorie):
   // in conflitto, mancante su OSM, equivalente, uguale.
   const STATES = {
-    conflict: { icon: "≠", label: "In conflitto", order: 0 },
-    missing: { icon: "+", label: "Manca su OSM", order: 1 },
-    equiv: { icon: "≈", label: "Equivalente", order: 4 },
-    same: { icon: "✓", label: "Uguale", order: 5 },
+    conflict: { icon: "≠", label: "In conflitto", many: "in conflitto", order: 0 },
+    missing: { icon: "+", label: "Manca su OSM", many: "mancano su OSM", order: 1 },
+    equiv: { icon: "≈", label: "Equivalente", many: "equivalenti", order: 4 },
+    same: { icon: "✓", label: "Uguale", many: "uguali", order: 5 },
     osm: { icon: "·", label: "Solo su OSM", order: 6 },
     msal: { icon: "·", label: "Solo nei dati del Ministero", order: 7 },
     info: { icon: "·", label: "Non confrontato (il nome del Ministero è spesso la società, non l'insegna)", order: 8 },
   };
 
+  // Valori lunghi: a capo dopo i separatori invece che a metà parola.
+  const breakable = (v) => esc(v).replace(/[_/;:@.](?=[^\s;])/g, "$&<wbr>");
+
   const NOT_COMPARED = new Set(["name"]);
-  function diffTable(ptags, otags, serverDiff, hasOsm) {
+  function diffTable(ptags, otags, serverDiff, hasMin, hasOsm) {
     const keys = [...new Set([...Object.keys(ptags), ...Object.keys(otags)])];
     if (!keys.length) return "";
     const rows = keys.map((k) => {
@@ -566,34 +618,45 @@
     }).sort((a, b) => STATES[a.st].order - STATES[b.st].order || a.k.localeCompare(b.k));
     const counts = {};
     rows.forEach((r) => (counts[r.st] = (counts[r.st] || 0) + 1));
-    const summary = hasOsm ? ["conflict", "missing", "equiv", "same"].filter((s) => counts[s])
-      .map((s) => `<span class="chip ${s}">${STATES[s].icon} ${counts[s]} ${STATES[s].label}</span>`).join("") : "";
+    const summary = hasMin && hasOsm ? ["conflict", "missing", "equiv", "same"].filter((s) => counts[s])
+      .map((s) => `<span class="chip ${s}">${STATES[s].icon} ${counts[s]} ${counts[s] === 1 ? STATES[s].label.toLowerCase().replace("osm", "OSM") : STATES[s].many}</span>`).join("") : "";
     const none = '<span class="none">—</span>';
     const body = rows.map((r) => `<tr class="${r.st}" title="${STATES[r.st].label}">
         <td class="st">${STATES[r.st].icon}</td><th>${wikiKey(r.k, r.ov ?? r.pv)}</th>
-        <td>${r.pv == null ? none : esc(r.pv)}</td>
-        ${hasOsm ? `<td>${r.ov == null ? none : esc(r.ov)}</td>` : ""}</tr>`).join("");
+        ${hasMin ? `<td>${r.pv == null ? none : breakable(r.pv)}</td>` : ""}
+        ${hasOsm ? `<td>${r.ov == null ? none : breakable(r.ov)}</td>` : ""}</tr>`).join("");
     return `${summary ? `<div class="chips">${summary}</div>` : ""}
-      <table class="diff-table"><tr><th></th><th>Tag</th><th>Ministero</th>${hasOsm ? "<th>OSM</th>" : ""}</tr>${body}</table>`;
+      <table class="diff-table"><tr><th></th><th>Tag</th>${hasMin ? "<th>Ministero</th>" : ""}${hasOsm ? "<th>OSM</th>" : ""}</tr>${body}</table>`;
   }
 
   function badges(d) {
-    const out = [`<span class="badge" style="background:${COLOR[d.match_type]}" title="${esc(DESC[d.match_type])}">${esc(NAME[d.match_type])}</span>`];
-    if (d.tag_status) {
-      const c = d.tag_status === "ok" ? "#16a34a" : TAG_COLOR[d.tag_status];
-      out.push(`<span class="badge" style="background:${c}" title="${esc(DESC[d.tag_status])}">${esc(NAME[d.tag_status])}</span>`);
-    }
-    if (d.ambiguous) out.push(`<span class="badge" style="background:${AMB_COLOR}" title="${esc(AMB[0][3])}">Ambigua</span>`);
+    const out = [UI.badge(NAME[d.match_type], COLOR[d.match_type], DESC[d.match_type])];
+    if (d.tag_status) out.push(UI.badge(NAME[d.tag_status], d.tag_status === "ok" ? COLOR.near : TAG_COLOR[d.tag_status], DESC[d.tag_status]));
+    if (d.ambiguous) out.push(UI.badge("Ambigua", AMB_COLOR, AMB_DESC));
     return out.join(" ");
   }
 
+  const station = (id) => UI.getJSON(`${API}/v1/stations/${encodeURIComponent(id)}`);
+  // Nell'indirizzo: ?r=n123 per gli oggetti solo su OSM, ?r=msal:2756 per il Ministero.
+  const toLink = (id) => id.replace(/^osm:/, "");
+  const fromLink = (r) => (/^[nwr]\d+$/.test(r) ? "osm:" + r : r);
+  async function openLinked(r) {
+    try {
+      const f = await station(fromLink(r));
+      const at = f.geometry.coordinates;
+      map.jumpTo({ center: at, zoom: Math.max(map.getZoom(), 16) });
+      openPopup(f.properties.id, at);
+    } catch (err) {
+      UI.notice(err.status === 404 ? "La farmacia del collegamento non c'è più" : UI.errorText(err), "Chiudi", () => UI.notice());
+    }
+  }
+
   async function openPopup(id, lngLat) {
-    const popup = UI.openDetails(lngLat);
+    const popup = UI.openDetails(lngLat, () => select(""), toLink(id));
+    select(id);
     let data;
     try {
-      const res = await fetch(`${API}/v1/stations/${encodeURIComponent(id)}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      data = (await res.json()).properties;
+      data = (await station(id)).properties;
     } catch (err) {
       popup.setHTML(`Impossibile caricare i dettagli: ${esc(err.message)}`);
       return;
@@ -602,7 +665,7 @@
     const all = mim ? mim.tags : {}, otags = osm?.tags || {};
     // Solo i tag OSM: niente chiavi interne (@...) né l'indirizzo originale.
     const ptags = Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith("@") && k !== "addr:street_address"));
-    const table = diffTable(ptags, otags, diff, !!osm);
+    const table = diffTable(ptags, otags, diff, !!mim, !!osm);
     // Senza una posizione precisa del Ministero si usa quella di OSM.
     const [lon, lat] = mim && !(data.approx && osm) ? [mim.lon, mim.lat] : [osm.lon, osm.lat];
     const links = [], editors = [];
@@ -617,19 +680,20 @@
       const n = Object.keys(missing).length;
       links.push(`<a href="${osm.url}" target="_blank" rel="noopener">OSM ${t}/${osm.id}</a>`);
       const idUrl = `https://www.openstreetmap.org/edit?editor=id&${t}=${osm.id}#${idHash({})}`;
-      editors.push(`<button type="button" class="ed" data-josm="${attr({ lat: osm.lat, lon: osm.lon, select: `${t}${osm.id}`,
-        addtags: n ? josmTagParam(missing) : "" })}">${n ? `JOSM: aggiungi ${n} tag mancanti` : "Apri in JOSM"}</button>`);
+      const add = `aggiungi ${n} tag ${n === 1 ? "mancante" : "mancanti"}`;
       editors.push(n
-        ? `<button type="button" class="ed" data-open="${esc(idUrl)}" data-copy="${esc(tagText(missing))}" title="Apre iD e copia i tag mancanti, da incollare nella vista testo dei tag">iD: aggiungi ${n} tag mancanti</button>`
-        : `<a class="ed" href="${esc(idUrl)}" target="_blank" rel="noopener">Modifica in iD</a>`);
+        ? `<button type="button" class="ed primary" data-open="${esc(idUrl)}" data-copy="${esc(tagText(missing))}" title="Apre iD e copia i tag mancanti, da incollare nella vista testo dei tag">iD: ${add}</button>`
+        : `<a class="ed primary" href="${esc(idUrl)}" target="_blank" rel="noopener">Modifica in iD</a>`);
+      editors.push(`<button type="button" class="ed" data-josm="${attr({ lat: osm.lat, lon: osm.lon, select: `${t}${osm.id}`,
+        addtags: n ? josmTagParam(missing) : "" })}">${n ? `JOSM: ${add}` : "Apri in JOSM"}</button>`);
     } else if (mim) {
       const tags = proposedTags(all);
       // Con una posizione approssimativa il punto va cercato a mano: solo i tag, da incollare.
       if (data.approx) editors.push(`<button type="button" class="ed primary" data-copy="${esc(tagText(tags))}">Copia i tag</button>`);
       else {
-        editors.push(`<button type="button" class="ed primary" data-josm="${attr({ lat, lon, addNode: josmTagParam(tags) })}">Aggiungi in JOSM con tutti i tag</button>`);
-        editors.push(`<button type="button" class="ed" data-open="${esc(`https://www.openstreetmap.org/edit?editor=id#${idHash({ map: `20/${lat}/${lon}` })}`)}"
+        editors.push(`<button type="button" class="ed primary" data-open="${esc(`https://www.openstreetmap.org/edit?editor=id#${idHash({ map: `20/${lat}/${lon}` })}`)}"
           data-copy="${esc(tagText(tags))}" title="Apre iD sul punto e copia i tag: aggiungi un punto e incollali nella vista testo dei tag">Aggiungi in iD con tutti i tag</button>`);
+        editors.push(`<button type="button" class="ed" data-josm="${attr({ lat, lon, addNode: josmTagParam(tags) })}">Aggiungi in JOSM con tutti i tag</button>`);
       }
     } else {
       links.push(`<a href="https://www.openstreetmap.org/edit?editor=id#map=20/${lat}/${lon}" target="_blank" rel="noopener">Modifica in iD</a>`);
@@ -669,6 +733,13 @@
   // ---------------------------------------------------------------- stato e totali
   const fmtDate = (s) => (s ? DATE_FMT.format(new Date(s)) : "sconosciuto");
   const fmtDay = (d) => DAY_FMT.format(new Date(d + "T12:00:00Z"));
+  // Quota dell'elenco del Ministero trovata su OSM, comprese le farmacie senza posizione
+  // (non sono sulla mappa, ma si sa che su OSM non sono state trovate).
+  function showCompleteness(c) {
+    if (!c?.msal_total) return;
+    const found = MATCH.reduce((n, [t]) => n + (/_only$/.test(t) ? 0 : c.counts?.[t] || 0), 0);
+    UI.setCompleteness(found, c.msal_total, "delle farmacie e parafarmacie è su OSM");
+  }
   async function loadStatus() {
     try {
       const s = await (await fetch(`${API}/v1/status`)).json();
@@ -679,6 +750,7 @@
       else if (s.osm?.feed_status && s.osm.feed_status !== "ready") { state = "updating"; text = "Importazione dei dati OSM in corso"; }
       else if (!s.conflation || (s.pending_rebuild && lagMin > 30)) { state = "updating"; text = "Aggiornamento dei dati OSM in corso"; }
       else { state = "ok"; text = "Dati aggiornati"; }
+      showCompleteness(s.conflation);
       const ext = [...new Set(Object.values(s.msal?.extraction || {}).filter(Boolean))].map(fmtDay).join(" e ");
       const c = s.conflation || {}, unplaced = Object.values(c.unplaced || {}).reduce((a, b) => a + b, 0);
       UI.setStatus(state, text, `<div>Dati del Ministero del: ${esc(ext || "non caricati")}${s.msal?.source === "alltheplaces" ? " (tramite All The Places)" : ""}${s.msal?.counts
@@ -699,14 +771,12 @@
       const set = (key, n) => {
         if (legendItems[key]) legendItems[key].querySelector(".lg-n").textContent = NUM.format(n || 0);
       };
-      const total = Object.values(s.counts || {}).reduce((a, b) => a + b, 0);
       for (const [t] of MATCH) set("m:" + t, s.counts[t]);
       for (const [k] of KIND) set("k:" + k, s.kind_counts?.[k]);
       if (s.tag_counts) {
         const tc = s.tag_counts;
         for (const [t] of TAGS) set("t:" + t, t === "none" ? (s.counts.msal_only || 0) + (s.counts.osm_only || 0) : tc[t]);
-        set("a:1", s.ambiguous);
-        set("a:0", total - (s.ambiguous || 0));
+        ambRow.querySelector(".lg-n").textContent = NUM.format(s.ambiguous || 0);
       }
     } catch (err) { /* i totali sono facoltativi */ }
   }

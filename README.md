@@ -138,7 +138,8 @@ appear for the pharmacy open in the details. An open pharmacy is in the address 
 Ministry list, including the shops without a position, which are not on the map.
 
 `web/ui.css` and `web/ui.js` are the same files in all the map sites. After a change, copy both
-files to the other repositories.
+files to the other repositories. MapLibre GL 4.7.1 is in `web/vendor/`, so the page doesn't depend on
+a CDN. `web/og.jpg` is the preview image of shared links.
 
 ## Development
 

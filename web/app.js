@@ -109,9 +109,10 @@
   ambRow.addEventListener("click", () => { toggle("a:0", !enabled.has("a:0")); showSwitch(); });
   updateFilteredBadge();
 
-  legendGroup("Tipo", { scope: "in Italia" }, "k:", KIND, (t, c) => `<span class="swatch ${t}" style="background:${c}"></span>`);
-  legendGroup("Abbinamento", { ring: "anello esterno" }, "m:", MATCH, (t, c) => UI.swatch(c, MARK[t]));
+  legendGroup("Abbinamento", { ring: "anello esterno", scope: "in Italia" }, "m:", MATCH, (t, c) => UI.swatch(c, MARK[t]));
   legendGroup("Tag", { ring: "anello medio" }, "t:", TAGS, (t, c) => UI.ring(c, t));
+  // Chiuso alla prima visita: così le altre voci stanno tutte in una finestra alta 800 px.
+  legendGroup("Tipo", { open: false }, "k:", KIND, (t, c) => `<span class="swatch ${t}" style="background:${c}"></span>`);
   legendEl.append(ambRow);
 
   document.getElementById("dump").href = `${API}/v1/dumps/latest.osm.pbf`;
@@ -410,7 +411,7 @@
       if (!b.contains([p.lon, p.lat])) continue;
       const tags = p.tag_status === "missing" || p.tag_status === "conflict" ? NAME[p.tag_status] : null;
       rows.push({ id: p.id, title: p.osm?.name || p.msal?.name || KIND_NAME[p.kind], at: [p.lon, p.lat], color: COLOR[p.match_type], mark: MARK[p.match_type],
-        sub: [KIND_NAME[p.kind], NAME[p.match_type], tags, p.ambiguous ? "Ambigua" : null].filter(Boolean).join(" · ") });
+        sub: [p.kind === "parafarmacia" ? KIND_NAME[p.kind] : null, NAME[p.match_type], tags, p.ambiguous ? "Ambigua" : null].filter(Boolean).join(" · ") });
     }
     return rows.length || !inView.clustered ? rows : "Avvicinati per vedere le singole farmacie";
   }
@@ -761,7 +762,7 @@
   function showCompleteness(c) {
     if (!c?.msal_total) return;
     const found = MATCH.reduce((n, [t]) => n + (/_only$/.test(t) ? 0 : c.counts?.[t] || 0), 0);
-    UI.setCompleteness(found, c.msal_total, "delle farmacie e parafarmacie è su OSM");
+    UI.setCompleteness(found, c.msal_total, "farmacie e parafarmacie su OSM");
   }
   async function loadStatus() {
     try {

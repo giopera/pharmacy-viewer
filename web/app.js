@@ -40,8 +40,11 @@
   const NAME = Object.fromEntries([...MATCH, ...TAGS].map(([t, , n]) => [t, n]));
   const DESC = Object.fromEntries([...MATCH, ...TAGS].map(([t, , , d]) => [t, d]));
   const TAG_COLOR = Object.fromEntries(TAGS.map(([t, c]) => [t, c]));
+  // Segno bianco di ogni abbinamento, nei punti e nella legenda: le categorie si distinguono
+  // anche senza vedere i colori.
+  const MARK = { ref: "=", vat: "≡", near: "•", probable: "~", msal_only: "+", osm_only: "−" };
   const OSM_TYPE = { n: "node", w: "way", r: "relation" };
-  const NUM = new Intl.NumberFormat("it-IT");
+  const NUM = new Intl.NumberFormat("it-IT", { useGrouping: "always" }); // 7.390 come 24.046
   const PCT = new Intl.NumberFormat("it-IT", { style: "percent", maximumFractionDigits: 1 });
   const PCT0 = new Intl.NumberFormat("it-IT", { style: "percent", maximumFractionDigits: 0 });
   const DATE_FMT = new Intl.DateTimeFormat("it-IT", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Rome" });
@@ -58,6 +61,7 @@
   // ---------------------------------------------------------------- legenda
   // Clic sul nome: mostra/nasconde la categoria (simbolo sbiadito se nascosta).
   // Al passaggio del mouse: descrizione e totale in Italia.
+  const markUrl = (t) => { const g = canvas(48); drawMark(g, MARK[t], 48, 20); return `url(${g.canvas.toDataURL()})`; };
   const legendEl = document.getElementById("legend-compare");
   const legendItems = {};
   function toggle(key, on) {
@@ -67,7 +71,7 @@
   }
   const ACTION = ["m:msal_only", "t:missing", "t:conflict"]; // voci su cui c'è da lavorare
   function legendGroup(title, prefix, items, swatch) {
-    const h = document.createElement("div");
+    const h = document.createElement("h2");
     h.className = "lg-title";
     h.innerHTML = title;
     legendEl.appendChild(h);
@@ -111,7 +115,7 @@
   updateFilteredBadge();
 
   legendGroup('Tipo <span class="lg-scope">in Italia</span>', "k:", KIND, (t, c) => `<span class="swatch ${t}" style="background:${c}"></span>`);
-  legendGroup("Abbinamento", "m:", MATCH, (t, c) => `<span class="swatch${t === "msal_only" ? " plus" : ""}" style="background:${c}"></span>`);
+  legendGroup("Abbinamento", "m:", MATCH, (t, c) => `<span class="swatch" style="background:${markUrl(t)} center / 12px,${c}"></span>`);
   legendGroup("Tag", "t:", TAGS, (t, c) =>
     `<span class="swatch ring${t === "none" ? " none" : ""}" style="border-color:${c}"></span>`);
   legendEl.append(ambRow);
@@ -152,48 +156,71 @@
     return g.getImageData(0, 0, w, h);
   }
 
-  // Simbolo delle parafarmacie: quadrato con il bordo del colore dello stato dei tag.
-  function squareImage(color, border, width, plus) {
-    const r = ARROW.ratio, n = 20 * r, w = width * 1.35 * r, c = document.createElement("canvas");
-    c.width = c.height = n;
-    const g = c.getContext("2d");
-    g.fillStyle = border;
-    g.beginPath(); g.roundRect(0, 0, n, n, 4.5 * r); g.fill();
-    g.fillStyle = color;
-    g.beginPath(); g.roundRect(w, w, n - 2 * w, n - 2 * w, 2.5 * r); g.fill();
-    if (plus) drawPlus(g, n, 5 * r);
-    return g.getImageData(0, 0, n, n);
-  }
-
-  // "+" bianco nei punti che mancano su OSM: si distinguono anche senza vedere i colori.
-  function drawPlus(g, size, arm) {
+  function canvas(n) { return Object.assign(document.createElement("canvas"), { width: n, height: n }).getContext("2d"); }
+  const pixels = (g) => g.getImageData(0, 0, g.canvas.width, g.canvas.height);
+  // Segno centrato in un'immagine di lato size; arm è metà della sua larghezza.
+  function drawMark(g, mark, size, arm) {
     const c = size / 2, t = arm * 0.42;
-    g.fillStyle = "#fff";
-    g.fillRect(c - arm, c - t / 2, arm * 2, t);
-    g.fillRect(c - t / 2, c - arm, t, arm * 2);
+    const bar = (y) => g.fillRect(c - arm * 0.9, c + y - t / 2, arm * 1.8, t);
+    g.fillStyle = g.strokeStyle = "#fff";
+    if (mark === "+" || mark === "−" || mark === "≡") bar(0);
+    if (mark === "+") g.fillRect(c - t / 2, c - arm * 0.9, t, arm * 1.8);
+    if (mark === "=") { bar(-t); bar(t); }
+    if (mark === "≡") { bar(-1.75 * t); bar(1.75 * t); }
+    if (mark === "•") { g.beginPath(); g.arc(c, c, arm * 0.42, 0, 7); g.fill(); }
+    if (mark === "~") {
+      g.lineWidth = t; g.lineCap = "round";
+      g.beginPath(); g.moveTo(c - arm * 0.8, c + arm * 0.2);
+      g.bezierCurveTo(c - arm * 0.3, c - arm, c + arm * 0.3, c + arm, c + arm * 0.8, c - arm * 0.2);
+      g.stroke();
+    }
   }
-  function plusImage() {
-    const n = 12 * ARROW.ratio, c = document.createElement("canvas");
-    c.width = c.height = n;
-    const g = c.getContext("2d");
-    drawPlus(g, n, 5 * ARROW.ratio);
-    return g.getImageData(0, 0, n, n);
+  function markImage(mark) {
+    const g = canvas(12 * ARROW.ratio);
+    drawMark(g, mark, 12 * ARROW.ratio, 5 * ARROW.ratio);
+    return pixels(g);
+  }
+  // Tag in conflitto: trattini bianchi sopra l'anello. Il raggio è quello del centro
+  // dell'anello di un punto a zoom 17 (raggio 10 + metà del bordo di 3).
+  const DASH_R = 11.5;
+  function dashImage() {
+    const r = ARROW.ratio, n = 28 * r, g = canvas(n), step = (2 * Math.PI * DASH_R * r) / 16;
+    g.strokeStyle = "#fff"; g.lineWidth = 3.2 * r;
+    g.setLineDash([step * 0.8, step * 1.2]);
+    g.beginPath(); g.arc(n / 2, n / 2, DASH_R * r, 0, 2 * Math.PI); g.stroke();
+    return pixels(g);
+  }
+  // Simbolo delle parafarmacie: quadrato con il bordo del colore dello stato dei tag.
+  function squareImage(match, tag) {
+    const r = ARROW.ratio, n = 20 * r, compared = tag !== "none", w = (compared ? 3 : 1.5) * 1.35 * r, g = canvas(n);
+    g.fillStyle = compared ? TAG_COLOR[tag] : "#fff";
+    g.beginPath(); g.roundRect(0, 0, n, n, 4.5 * r); g.fill();
+    if (tag === "conflict") {
+      g.strokeStyle = "#fff"; g.lineWidth = w; g.setLineDash([4 * r, 5 * r]);
+      g.strokeRect(w / 2, w / 2, n - w, n - w);
+    }
+    g.fillStyle = COLOR[match];
+    g.beginPath(); g.roundRect(w, w, n - 2 * w, n - 2 * w, 2.5 * r); g.fill();
+    drawMark(g, MARK[match], n, (compared ? 4.6 : 6) * r);
+    return pixels(g);
   }
 
   const CLICKABLE = ["stations", "para", "osmpos"];
-  // Disegnate quando servono, anche dopo un cambio della mappa di base.
-  const ARROWS = Object.fromEntries([...MATCH, ["alt", AMB_COLOR]].map(([t, color]) => ["arrow-" + t, color]));
-  map.on("styleimagemissing", ({ id }) => {
-    if (map.hasImage(id)) return;
-    if (ARROWS[id]) map.addImage(id, arrowImage(ARROWS[id]), { pixelRatio: ARROW.ratio });
-    if (id === "plus") map.addImage(id, plusImage(), { pixelRatio: ARROW.ratio });
-    const [para, match, tag] = id.split("-");
-    if (para !== "para") return;
-    const compared = tag !== "none";
-    map.addImage(id, squareImage(COLOR[match], compared ? TAG_COLOR[tag] : "#fff", compared ? 3 : 1.5, match === "msal_only"), { pixelRatio: ARROW.ratio });
-  });
+  // Immagini dei punti. Si aggiungono prima dei livelli: così la mappa li disegna senza
+  // aspettare le icone della mappa di base, che pesano 1 MB. Dopo un cambio della mappa di
+  // base tornano quando servono.
+  const IMAGES = {
+    dash: dashImage,
+    ...Object.fromEntries([...MATCH, ["alt", AMB_COLOR]].map(([t, color]) => ["arrow-" + t, () => arrowImage(color)])),
+    ...Object.fromEntries(MATCH.map(([t]) => ["mark-" + t, () => markImage(MARK[t])])),
+    ...Object.fromEntries(MATCH.flatMap(([m]) => TAGS.map(([t]) => [`para-${m}-${t}`, () => squareImage(m, t)]))),
+  };
+  const addImage = (id) => { if (IMAGES[id] && !map.hasImage(id)) map.addImage(id, IMAGES[id](), { pixelRatio: ARROW.ratio }); };
+  map.on("styleimagemissing", ({ id }) => addImage(id));
 
-  map.on("load", () => {
+  // Appena c'è lo stile, senza aspettare le tile della mappa di base.
+  map.once("style.load", () => {
+    Object.keys(IMAGES).forEach(addImage);
     for (const id of ["stations", "links", "arrows", "osmpos"]) map.addSource(id, { type: "geojson", data: empty });
 
     // Linea continua Ministero → OSM con la punta di freccia sull'oggetto OSM.
@@ -232,9 +259,12 @@
         "circle-stroke-width": ["match", ["get", "tag_status"], ["ok", "missing", "conflict"], 3, 1.5],
         "circle-stroke-color": ["match", ["get", "tag_status"], "ok", TAG_COLOR.ok, "missing", TAG_COLOR.missing, "conflict", TAG_COLOR.conflict, "#fff"],
       } });
-    map.addLayer({ id: "plus", type: "symbol", source: "stations",
-      filter: ["all", ["==", ["get", "kind"], "farmacia"], ["==", ["get", "match_type"], "msal_only"]],
-      layout: { "icon-image": "plus", "icon-allow-overlap": true, "icon-ignore-placement": true,
+    const farmacia = ["==", ["get", "kind"], "farmacia"];
+    map.addLayer({ id: "dash", type: "symbol", source: "stations", filter: ["all", farmacia, ["==", ["get", "tag_status"], "conflict"]],
+      layout: { "icon-image": "dash", "icon-allow-overlap": true, "icon-ignore-placement": true,
+                "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 6.5 / DASH_R, 13, 8.5 / DASH_R, 17, 1] } });
+    map.addLayer({ id: "marks", type: "symbol", source: "stations", filter: farmacia,
+      layout: { "icon-image": ["concat", "mark-", ["get", "match_type"]], "icon-allow-overlap": true, "icon-ignore-placement": true,
                 "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.55, 13, 0.8, 17, 1.15] },
       paint: { "icon-opacity": ["case", ["get", "vague"], 0.7, 1] } });
     map.addLayer({ id: "para", type: "symbol", source: "stations", filter: ["==", ["get", "kind"], "parafarmacia"],
@@ -252,9 +282,7 @@
       const f = map.queryRenderedFeatures(e.point, { layers: CLICKABLE })[0];
       if (f) openPopup(f.properties.id, UI.pointOf(f));
     });
-    map.on("moveend", update);
-    update();
-    if (UI.linkedId) openLinked(UI.linkedId);
+    render();
   });
 
   // ---------------------------------------------------------------- dati per tile
@@ -314,20 +342,28 @@
     try {
       const q = new URLSearchParams({ bbox: tileBbox(z, x, y).map((v) => v.toFixed(6)).join(","),
                                       limit: String(z >= POINTS_FROM_TZ ? TILE_LIMIT : 1), grid: String(GRID) });
-      const res = await fetch(`${API}/v1/stations?${q}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const fc = await res.json();
+      const fc = await UI.getJSON(`${API}/v1/stations?${q}`);
       if (generation !== null && fc.generation !== generation) cache.clear(); // nuovi dati sul server
       generation = fc.generation;
       remember(key, { clustered: !!fc.clustered, features: fc.features });
+      failed = null;
     } catch (err) {
       console.error(key, err);
+      failed = err;
     } finally {
       pending.delete(key);
     }
   }
 
-  let loads = 0;
+  let loads = 0, failed = null;
+  // Una mappa vuota sembra senza farmacie: se il server non risponde lo dice, con "Riprova".
+  let warned = false;
+  function showFailure() {
+    if (!failed && !warned) return;
+    warned = !!failed;
+    if (failed) UI.notice(UI.errorText(failed), "Riprova", () => { UI.notice(); loadStatus(); loadStats(); update(); });
+    else UI.notice();
+  }
   async function update() {
     const tiles = visibleTiles();
     const missing = tiles.filter(([z, x, y]) => !cached(z, x, y));
@@ -344,7 +380,7 @@
         render();
       }
     }));
-    if (--loads === 0) loading.hidden = true;
+    if (--loads === 0) { loading.hidden = true; showFailure(); }
   }
 
   // ---------------------------------------------------------------- disegno
@@ -370,7 +406,6 @@
   }
 
   function render() {
-    if (!map.getSource("stations")) return;
     const seen = new Set();
     const points = [], out = { links: [], arrows: [], osmpos: [] };
     const clusters = [];
@@ -396,9 +431,10 @@
         if (p.ambiguous) for (const c of p.candidates || []) addLink(out, p.id, p.match_type, from, [c.lon, c.lat], true);
       }
     }
+    renderClusters(clusters); // non hanno bisogno della mappa di base
+    if (!map.getSource("stations")) return;
     map.getSource("stations").setData({ type: "FeatureCollection", features: points });
     for (const k of ["links", "arrows", "osmpos"]) map.getSource(k).setData({ type: "FeatureCollection", features: out[k] });
-    renderClusters(clusters);
   }
 
   const MIN_SPACING = 110; // distanza minima in px tra i centri di due aggregati
@@ -457,18 +493,23 @@
       const el = pieElement(counts, c.tags, c.amb, total);
       const [top, topN] = counts.reduce((a, b) => (b[1] > a[1] ? b : a));
       const label = `${NUM.format(total)} tra farmacie e parafarmacie, ${PCT0.format(topN / total)} ${NAME[top]}. Ingrandisci`;
+      const hide = () => { hoverPopup?.remove(); hoverPopup = null; };
+      const details = () => {
+        hide();
+        hoverPopup = new maplibregl.Popup({ closeButton: false, offset: el.offsetWidth / 2 + 4, className: "pie-popup", focusAfterOpen: false })
+          .setLngLat(center).setHTML(pieDetails(counts, c.tags, c.amb, c.para, total)).addTo(map);
+      };
       el.addEventListener("click", (e) => {
         e.stopPropagation();
-        hoverPopup?.remove();
+        hide();
+        map.getCanvas().focus({ preventScroll: true }); // l'aggregato sparisce: si continua dalla mappa
         map.easeTo({ center, zoom: Math.min(map.getZoom() + 2, 16) });
       });
-      el.addEventListener("pointerenter", (e) => {
-        if (e.pointerType !== "mouse" || !HOVER.matches) return; // al tocco: solo ingrandimento
-        hoverPopup?.remove();
-        hoverPopup = new maplibregl.Popup({ closeButton: false, offset: el.offsetWidth / 2 + 4, className: "pie-popup" })
-          .setLngLat(center).setHTML(pieDetails(counts, c.tags, c.amb, c.para, total)).addTo(map);
-      });
-      el.addEventListener("pointerleave", () => { hoverPopup?.remove(); hoverPopup = null; });
+      // Al tocco: solo ingrandimento.
+      el.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse" && HOVER.matches) details(); });
+      el.addEventListener("pointerleave", hide);
+      el.addEventListener("focus", () => { if (el.matches(":focus-visible")) details(); });
+      el.addEventListener("blur", hide);
       markers.set(sig, new maplibregl.Marker({ element: el }).setLngLat(center).addTo(map));
       el.setAttribute("aria-label", label); // dopo addTo, che scrive "Map marker"
     }
@@ -622,11 +663,11 @@
       .map((s) => `<span class="chip ${s}">${STATES[s].icon} ${counts[s]} ${counts[s] === 1 ? STATES[s].label.toLowerCase().replace("osm", "OSM") : STATES[s].many}</span>`).join("") : "";
     const none = '<span class="none">—</span>';
     const body = rows.map((r) => `<tr class="${r.st}" title="${STATES[r.st].label}">
-        <td class="st">${STATES[r.st].icon}</td><th>${wikiKey(r.k, r.ov ?? r.pv)}</th>
+        <td class="st"><span aria-hidden="true">${STATES[r.st].icon}</span><span class="sr">${STATES[r.st].label}</span></td><th>${wikiKey(r.k, r.ov ?? r.pv)}</th>
         ${hasMin ? `<td>${r.pv == null ? none : breakable(r.pv)}</td>` : ""}
         ${hasOsm ? `<td>${r.ov == null ? none : breakable(r.ov)}</td>` : ""}</tr>`).join("");
     return `${summary ? `<div class="chips">${summary}</div>` : ""}
-      <table class="diff-table"><tr><th></th><th>Tag</th>${hasMin ? "<th>Ministero</th>" : ""}${hasOsm ? "<th>OSM</th>" : ""}</tr>${body}</table>`;
+      <table class="diff-table"><tr><th><span class="sr">Stato</span></th><th>Tag</th>${hasMin ? "<th>Ministero</th>" : ""}${hasOsm ? "<th>OSM</th>" : ""}</tr>${body}</table>`;
   }
 
   function badges(d) {
@@ -681,9 +722,11 @@
       links.push(`<a href="${osm.url}" target="_blank" rel="noopener">OSM ${t}/${osm.id}</a>`);
       const idUrl = `https://www.openstreetmap.org/edit?editor=id&${t}=${osm.id}#${idHash({})}`;
       const add = `aggiungi ${n} tag ${n === 1 ? "mancante" : "mancanti"}`;
+      // Colorato solo se c'è qualcosa da sistemare.
+      const todo = n || (mim ? data.tag_status !== "ok" : data.note);
       editors.push(n
         ? `<button type="button" class="ed primary" data-open="${esc(idUrl)}" data-copy="${esc(tagText(missing))}" title="Apre iD e copia i tag mancanti, da incollare nella vista testo dei tag">iD: ${add}</button>`
-        : `<a class="ed primary" href="${esc(idUrl)}" target="_blank" rel="noopener">Modifica in iD</a>`);
+        : `<a class="ed${todo ? " primary" : ""}" href="${esc(idUrl)}" target="_blank" rel="noopener">Modifica in iD</a>`);
       editors.push(`<button type="button" class="ed" data-josm="${attr({ lat: osm.lat, lon: osm.lon, select: `${t}${osm.id}`,
         addtags: n ? josmTagParam(missing) : "" })}">${n ? `JOSM: ${add}` : "Apri in JOSM"}</button>`);
     } else if (mim) {
@@ -781,6 +824,9 @@
     } catch (err) { /* i totali sono facoltativi */ }
   }
 
+  map.on("moveend", update);
+  update();
+  if (UI.linkedId) openLinked(UI.linkedId);
   loadStatus();
   loadStats();
   setInterval(() => { loadStatus(); loadStats(); }, 5 * 60 * 1000);

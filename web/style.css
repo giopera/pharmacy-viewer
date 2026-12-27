@@ -6,10 +6,6 @@
 .lg-item .swatch.halo, .pie-details .sw.halo { background: rgba(124,58,237,.15); border: 2px solid #7c3aed; }
 /* farmacie: cerchio, parafarmacie: quadrato */
 .lg-item .swatch.parafarmacia { border-radius: 3px; }
-/* "+" come nei punti della mappa che mancano su OSM */
-.lg-item .swatch.plus { display: grid; place-items: center; }
-.lg-item .swatch.plus::before { content: ""; width: 8px; height: 8px;
-  background: linear-gradient(#fff, #fff) center / 8px 2px no-repeat, linear-gradient(#fff, #fff) center / 2px 8px no-repeat; }
 .pie-details .sw.ring { border: 2px solid; }
 
 /* ---------- confronto tag */

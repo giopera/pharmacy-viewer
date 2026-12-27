@@ -6,7 +6,10 @@
 .lg-item .swatch.halo, .pie-details .sw.halo { background: rgba(124,58,237,.15); border: 2px solid #7c3aed; }
 /* farmacie: cerchio, parafarmacie: quadrato */
 .lg-item .swatch.parafarmacia { border-radius: 3px; }
-.lg-item .swatch.plain { background: #94a3b8; }
+/* "+" come nei punti della mappa che mancano su OSM */
+.lg-item .swatch.plus { display: grid; place-items: center; }
+.lg-item .swatch.plus::before { content: ""; width: 8px; height: 8px;
+  background: linear-gradient(#fff, #fff) center / 8px 2px no-repeat, linear-gradient(#fff, #fff) center / 2px 8px no-repeat; }
 .pie-details .sw.ring { border: 2px solid; }
 
 /* ---------- confronto tag */
@@ -26,7 +29,6 @@
 .diff-table tr.equiv td.st { color: #0284c7; }
 .diff-table tr.same td.st { color: #16a34a; }
 .diff-table :is(tr.same, tr.pun, tr.msal, tr.info, tr.osm) :is(td, th) { color: var(--muted); }
-.diff-table .none { color: #cbd5e1; }
 .popup .cands { margin-top: 12px; }
 .popup .cands ul { margin: 4px 0 0; padding-left: 18px; }
 
@@ -44,6 +46,5 @@
 [data-theme="dark"] .diff-table tr.missing { background: rgba(245,158,11,.1); }
 [data-theme="dark"] .diff-table tr.conflict td.st { color: #f87171; }
 [data-theme="dark"] .diff-table tr.missing td.st { color: #fbbf24; }
-[data-theme="dark"] .diff-table .none { color: #566075; }
 [data-theme="dark"] .popup .warn { background: #42300d; color: #fcd34d; }
 [data-theme="dark"] .popup .warn a { color: inherit; }

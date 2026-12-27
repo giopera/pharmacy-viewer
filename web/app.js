@@ -641,13 +641,14 @@
     const summary = hasMin && hasOsm ? ["conflict", "missing", "equiv", "same"].filter((s) => counts[s])
       .map((s) => `<span class="chip ${s}">${STATES[s].icon} ${counts[s]} ${counts[s] === 1 ? STATES[s].label.toLowerCase().replace("osm", "OSM") : STATES[s].many}</span>`).join("") : "";
     const none = '<span class="none">—</span>';
+    const both = hasMin && hasOsm; // con una fonte sola non c'è nulla da confrontare
     const body = rows.map((r) => `<tr class="${r.st}" title="${STATES[r.st].label}">
         <th>${wikiKey(r.k, r.ov ?? r.pv)}</th>
         ${hasMin ? `<td>${r.pv == null ? none : breakable(r.pv)}</td>` : ""}
         ${hasOsm ? `<td>${r.ov == null ? none : breakable(r.ov)}</td>` : ""}
-        <td class="st"><span aria-hidden="true">${STATES[r.st].icon}</span><span class="sr-only">${STATES[r.st].label}</span></td></tr>`).join("");
+        ${both ? `<td class="st"><span aria-hidden="true">${STATES[r.st].icon}</span><span class="sr-only">${STATES[r.st].label}</span></td>` : ""}</tr>`).join("");
     return `${summary ? `<div class="chips">${summary}</div>` : ""}
-      <table class="diff-table"><tr><th>Tag</th>${hasMin ? "<th>Ministero</th>" : ""}${hasOsm ? "<th>OSM</th>" : ""}<th>Stato</th></tr>${body}</table>`;
+      <table class="diff-table"><tr><th>Tag</th>${hasMin ? "<th>Ministero</th>" : ""}${hasOsm ? "<th>OSM</th>" : ""}${both ? '<th class="st">Stato</th>' : ""}</tr>${body}</table>`;
   }
 
   function badges(d) {

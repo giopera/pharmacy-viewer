@@ -40,8 +40,10 @@
   const NAME = Object.fromEntries([...MATCH, ...TAGS].map(([t, , n]) => [t, n]));
   const DESC = Object.fromEntries([...MATCH, ...TAGS].map(([t, , , d]) => [t, d]));
   const TAG_COLOR = Object.fromEntries(TAGS.map(([t, c]) => [t, c]));
+  // Segno bianco di ogni abbinamento, disegnato da ui.js nei punti, nella legenda e
+  // nell'elenco: le categorie si distinguono anche senza vedere i colori.
+  const MARK = { ref: "code", vat: "vat", near: "near", probable: "probable", msal_only: "missing", osm_only: "osm" };
   const OSM_TYPE = { n: "node", w: "way", r: "relation" };
-  const NUM = new Intl.NumberFormat("it-IT");
   const PCT = new Intl.NumberFormat("it-IT", { style: "percent", maximumFractionDigits: 1 });
   const PCT0 = new Intl.NumberFormat("it-IT", { style: "percent", maximumFractionDigits: 0 });
   const DATE_FMT = new Intl.DateTimeFormat("it-IT", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Rome" });
@@ -66,11 +68,8 @@
     render(); // i filtri lavorano sui dati già scaricati: nessuna nuova richiesta
   }
   const ACTION = ["m:msal_only", "t:missing", "t:conflict"]; // voci su cui c'è da lavorare
-  function legendGroup(title, prefix, items, swatch) {
-    const h = document.createElement("div");
-    h.className = "lg-title";
-    h.innerHTML = title;
-    legendEl.appendChild(h);
+  function legendGroup(title, options, prefix, items, swatch) {
+    const box = UI.legendGroup(title, { parent: legendEl, ...options });
     for (const [t, color, name, desc] of items) {
       const key = prefix + t;
       const btn = document.createElement("button");
@@ -83,7 +82,7 @@
         btn.setAttribute("aria-pressed", String(enabled.has(key)));
       });
       legendItems[key] = btn;
-      legendEl.appendChild(btn);
+      box.append(btn);
     }
   }
   // I totali in Italia sono accanto a ogni voce.
@@ -104,16 +103,16 @@
   ambRow.type = "button";
   ambRow.className = "lg-item lg-switch";
   ambRow.setAttribute("role", "switch");
-  ambRow.innerHTML = `<span class="swatch halo"></span><span class="name">Solo Ambigue</span><span class="lg-n"></span><span class="tip">${AMB_DESC}</span>`;
+  ambRow.innerHTML = `<span class="swatch halo"></span><span class="name">Solo Ambigue</span><span class="lg-n"></span><span class="tip">${AMB_DESC}. Negli aggregati: anello interno</span>`;
   const showSwitch = () => ambRow.setAttribute("aria-checked", String(!enabled.has("a:0")));
   showSwitch();
   ambRow.addEventListener("click", () => { toggle("a:0", !enabled.has("a:0")); showSwitch(); });
   updateFilteredBadge();
 
-  legendGroup('Tipo <span class="lg-scope">in Italia</span>', "k:", KIND, (t, c) => `<span class="swatch ${t}" style="background:${c}"></span>`);
-  legendGroup("Abbinamento", "m:", MATCH, (t, c) => `<span class="swatch${t === "msal_only" ? " plus" : ""}" style="background:${c}"></span>`);
-  legendGroup("Tag", "t:", TAGS, (t, c) =>
-    `<span class="swatch ring${t === "none" ? " none" : ""}" style="border-color:${c}"></span>`);
+  legendGroup("Abbinamento", { ring: "anello esterno", scope: "in Italia" }, "m:", MATCH, (t, c) => UI.swatch(c, MARK[t]));
+  legendGroup("Tag", { ring: "anello medio" }, "t:", TAGS, (t, c) => UI.ring(c, t));
+  // Chiuso alla prima visita: così le altre voci stanno tutte in una finestra alta 800 px.
+  legendGroup("Tipo", { open: false }, "k:", KIND, (t, c) => `<span class="swatch ${t}" style="background:${c}"></span>`);
   legendEl.append(ambRow);
 
   document.getElementById("dump").href = `${API}/v1/dumps/latest.osm.pbf`;
@@ -153,47 +152,36 @@
   }
 
   // Simbolo delle parafarmacie: quadrato con il bordo del colore dello stato dei tag.
-  function squareImage(color, border, width, plus) {
-    const r = ARROW.ratio, n = 20 * r, w = width * 1.35 * r, c = document.createElement("canvas");
+  function squareImage(match, tag) {
+    const r = ARROW.ratio, n = 20 * r, compared = tag !== "none", w = (compared ? 3 : 1.5) * 1.35 * r, c = document.createElement("canvas");
     c.width = c.height = n;
     const g = c.getContext("2d");
-    g.fillStyle = border;
+    g.fillStyle = compared ? TAG_COLOR[tag] : "#fff";
     g.beginPath(); g.roundRect(0, 0, n, n, 4.5 * r); g.fill();
-    g.fillStyle = color;
-    g.beginPath(); g.roundRect(w, w, n - 2 * w, n - 2 * w, 2.5 * r); g.fill();
-    if (plus) drawPlus(g, n, 5 * r);
-    return g.getImageData(0, 0, n, n);
-  }
-
-  // "+" bianco nei punti che mancano su OSM: si distinguono anche senza vedere i colori.
-  function drawPlus(g, size, arm) {
-    const c = size / 2, t = arm * 0.42;
+    // Come negli anelli delle farmacie: tratteggiato in conflitto, due interruzioni se manca qualcosa.
     g.fillStyle = "#fff";
-    g.fillRect(c - arm, c - t / 2, arm * 2, t);
-    g.fillRect(c - t / 2, c - arm, t, arm * 2);
-  }
-  function plusImage() {
-    const n = 12 * ARROW.ratio, c = document.createElement("canvas");
-    c.width = c.height = n;
-    const g = c.getContext("2d");
-    drawPlus(g, n, 5 * ARROW.ratio);
+    const gaps = { conflict: [3.5, 10, 16.5], missing: [10] }[tag] || [], len = tag === "missing" ? 5 : 2.6;
+    for (const at of gaps) {
+      g.fillRect((at - len / 2) * r, 0, len * r, n);
+      if (tag === "conflict") g.fillRect(0, (at - len / 2) * r, n, len * r);
+    }
+    g.fillStyle = COLOR[match];
+    g.beginPath(); g.roundRect(w, w, n - 2 * w, n - 2 * w, 2.5 * r); g.fill();
     return g.getImageData(0, 0, n, n);
   }
 
   const CLICKABLE = ["stations", "para", "osmpos"];
   // Disegnate quando servono, anche dopo un cambio della mappa di base.
-  const ARROWS = Object.fromEntries([...MATCH, ["alt", AMB_COLOR]].map(([t, color]) => ["arrow-" + t, color]));
+  const IMAGES = {
+    ...Object.fromEntries([...MATCH, ["alt", AMB_COLOR]].map(([t, color]) => ["arrow-" + t, () => arrowImage(color)])),
+    ...Object.fromEntries(MATCH.flatMap(([m]) => TAGS.map(([t]) => [`para-${m}-${t}`, () => squareImage(m, t)]))),
+  };
   map.on("styleimagemissing", ({ id }) => {
-    if (map.hasImage(id)) return;
-    if (ARROWS[id]) map.addImage(id, arrowImage(ARROWS[id]), { pixelRatio: ARROW.ratio });
-    if (id === "plus") map.addImage(id, plusImage(), { pixelRatio: ARROW.ratio });
-    const [para, match, tag] = id.split("-");
-    if (para !== "para") return;
-    const compared = tag !== "none";
-    map.addImage(id, squareImage(COLOR[match], compared ? TAG_COLOR[tag] : "#fff", compared ? 3 : 1.5, match === "msal_only"), { pixelRatio: ARROW.ratio });
+    if (IMAGES[id] && !map.hasImage(id)) map.addImage(id, IMAGES[id](), { pixelRatio: ARROW.ratio });
   });
 
-  map.on("load", () => {
+  // Appena c'è lo stile, senza aspettare le tile della mappa di base.
+  map.once("style.load", () => {
     for (const id of ["stations", "links", "arrows", "osmpos"]) map.addSource(id, { type: "geojson", data: empty });
 
     // Linea continua Ministero → OSM con la punta di freccia sull'oggetto OSM.
@@ -232,16 +220,22 @@
         "circle-stroke-width": ["match", ["get", "tag_status"], ["ok", "missing", "conflict"], 3, 1.5],
         "circle-stroke-color": ["match", ["get", "tag_status"], "ok", TAG_COLOR.ok, "missing", TAG_COLOR.missing, "conflict", TAG_COLOR.conflict, "#fff"],
       } });
-    map.addLayer({ id: "plus", type: "symbol", source: "stations",
-      filter: ["all", ["==", ["get", "kind"], "farmacia"], ["==", ["get", "match_type"], "msal_only"]],
-      layout: { "icon-image": "plus", "icon-allow-overlap": true, "icon-ignore-placement": true,
-                "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.55, 13, 0.8, 17, 1.15] },
-      paint: { "icon-opacity": ["case", ["get", "vague"], 0.7, 1] } });
+    const farmacia = ["==", ["get", "kind"], "farmacia"];
+    // Segni bianchi (ui.js): interruzioni dell'anello dei tag e categoria dell'abbinamento.
+    const over = (id, filter, image, sizes, paint = {}) => map.addLayer({ id, type: "symbol", source: "stations", filter,
+      layout: { "icon-image": image, "icon-allow-overlap": true, "icon-ignore-placement": true,
+                "icon-size": ["interpolate", ["linear"], ["zoom"], 8, sizes[0], 13, sizes[1], 17, sizes[2]] }, paint });
+    const mark = ["match", ["get", "match_type"], ...MATCH.flatMap(([t]) => [t, "mark-" + MARK[t]]), ""];
+    const faded = { "icon-opacity": ["case", ["get", "vague"], 0.7, 1] };
+    over("rings", ["all", farmacia, ["in", ["get", "tag_status"], ["literal", ["missing", "conflict"]]]],
+      ["concat", "ring-", ["get", "tag_status"]], [0.5, 0.7, 1]);
+    over("marks", farmacia, mark, [0.5, 0.7, 1], faded);
     map.addLayer({ id: "para", type: "symbol", source: "stations", filter: ["==", ["get", "kind"], "parafarmacia"],
       layout: { "icon-image": ["concat", "para-", ["get", "match_type"], "-", ["coalesce", ["get", "tag_status"], "none"]],
                 "icon-allow-overlap": true, "icon-ignore-placement": true,
                 "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.55, 13, 0.75, 17, 1.05] },
       paint: { "icon-opacity": ["case", ["get", "vague"], 0.5, 1] } });
+    over("para-marks", ["==", ["get", "kind"], "parafarmacia"], mark, [0.36, 0.5, 0.7], faded);
 
     for (const layer of CLICKABLE) {
       map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
@@ -252,9 +246,7 @@
       const f = map.queryRenderedFeatures(e.point, { layers: CLICKABLE })[0];
       if (f) openPopup(f.properties.id, UI.pointOf(f));
     });
-    map.on("moveend", update);
-    update();
-    if (UI.linkedId) openLinked(UI.linkedId);
+    render();
   });
 
   // ---------------------------------------------------------------- dati per tile
@@ -314,20 +306,27 @@
     try {
       const q = new URLSearchParams({ bbox: tileBbox(z, x, y).map((v) => v.toFixed(6)).join(","),
                                       limit: String(z >= POINTS_FROM_TZ ? TILE_LIMIT : 1), grid: String(GRID) });
-      const res = await fetch(`${API}/v1/stations?${q}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const fc = await res.json();
+      const fc = await UI.getJSON(`${API}/v1/stations?${q}`);
       if (generation !== null && fc.generation !== generation) cache.clear(); // nuovi dati sul server
       generation = fc.generation;
       remember(key, { clustered: !!fc.clustered, features: fc.features });
+      failed = null;
     } catch (err) {
       console.error(key, err);
+      failed = err;
     } finally {
       pending.delete(key);
     }
   }
 
-  let loads = 0;
+  let loads = 0, failed = null;
+  // Una mappa vuota sembra senza farmacie: se il server non risponde lo dice, con "Riprova".
+  let warned = false;
+  function showFailure() {
+    if (!failed && !warned) return;
+    warned = !!failed;
+    UI.dataError(failed, () => { loadStatus(); loadStats(); update(); });
+  }
   async function update() {
     const tiles = visibleTiles();
     const missing = tiles.filter(([z, x, y]) => !cached(z, x, y));
@@ -344,7 +343,7 @@
         render();
       }
     }));
-    if (--loads === 0) loading.hidden = true;
+    if (--loads === 0) { loading.hidden = true; showFailure(); }
   }
 
   // ---------------------------------------------------------------- disegno
@@ -370,7 +369,6 @@
   }
 
   function render() {
-    if (!map.getSource("stations")) return;
     const seen = new Set();
     const points = [], out = { links: [], arrows: [], osmpos: [] };
     const clusters = [];
@@ -396,10 +394,28 @@
         if (p.ambiguous) for (const c of p.candidates || []) addLink(out, p.id, p.match_type, from, [c.lon, c.lat], true);
       }
     }
+    renderClusters(clusters); // non hanno bisogno della mappa di base
+    inView = { points, clustered: clusters.length > 0 };
+    if (points.length || markers.size) UI.drawn();
+    UI.refreshObjects();
+    if (!map.getSource("stations")) return;
     map.getSource("stations").setData({ type: "FeatureCollection", features: points });
     for (const k of ["links", "arrows", "osmpos"]) map.getSource(k).setData({ type: "FeatureCollection", features: out[k] });
-    renderClusters(clusters);
   }
+
+  // Elenco delle farmacie nella vista, per chi usa la tastiera o un lettore di schermo.
+  let inView = { points: [], clustered: false };
+  function listRows() {
+    const b = map.getBounds(), rows = [];
+    for (const { properties: p } of inView.points) {
+      if (!b.contains([p.lon, p.lat])) continue;
+      const tags = p.tag_status === "missing" || p.tag_status === "conflict" ? NAME[p.tag_status] : null;
+      rows.push({ id: p.id, title: p.osm?.name || p.msal?.name || KIND_NAME[p.kind], at: [p.lon, p.lat], color: COLOR[p.match_type], mark: MARK[p.match_type],
+        sub: [p.kind === "parafarmacia" ? KIND_NAME[p.kind] : null, NAME[p.match_type], tags, p.ambiguous ? "Ambigua" : null].filter(Boolean).join(" · ") });
+    }
+    return rows.length || !inView.clustered ? rows : "Avvicinati per vedere le singole farmacie";
+  }
+  UI.setObjects({ title: "Farmacie nella vista", rows: listRows, open: (row) => openPopup(row.id, row.at) });
 
   const MIN_SPACING = 110; // distanza minima in px tra i centri di due aggregati
   const pieRadius = (total) => Math.round(21 + 7 * Math.log10(total + 1));
@@ -456,19 +472,24 @@
       if (markers.has(sig)) continue;
       const el = pieElement(counts, c.tags, c.amb, total);
       const [top, topN] = counts.reduce((a, b) => (b[1] > a[1] ? b : a));
-      const label = `${NUM.format(total)} tra farmacie e parafarmacie, ${PCT0.format(topN / total)} ${NAME[top]}. Ingrandisci`;
+      const label = `${UI.num(total)} tra farmacie e parafarmacie, ${PCT0.format(topN / total)} ${NAME[top]}. Ingrandisci`;
+      const hide = () => { hoverPopup?.remove(); hoverPopup = null; };
+      const details = () => {
+        hide();
+        hoverPopup = new maplibregl.Popup({ closeButton: false, offset: el.offsetWidth / 2 + 4, className: "pie-popup", focusAfterOpen: false })
+          .setLngLat(center).setHTML(pieDetails(counts, c.tags, c.amb, c.para, total)).addTo(map);
+      };
       el.addEventListener("click", (e) => {
         e.stopPropagation();
-        hoverPopup?.remove();
+        hide();
+        map.getCanvas().focus({ preventScroll: true }); // l'aggregato sparisce: si continua dalla mappa
         map.easeTo({ center, zoom: Math.min(map.getZoom() + 2, 16) });
       });
-      el.addEventListener("pointerenter", (e) => {
-        if (e.pointerType !== "mouse" || !HOVER.matches) return; // al tocco: solo ingrandimento
-        hoverPopup?.remove();
-        hoverPopup = new maplibregl.Popup({ closeButton: false, offset: el.offsetWidth / 2 + 4, className: "pie-popup" })
-          .setLngLat(center).setHTML(pieDetails(counts, c.tags, c.amb, c.para, total)).addTo(map);
-      });
-      el.addEventListener("pointerleave", () => { hoverPopup?.remove(); hoverPopup = null; });
+      // Al tocco: solo ingrandimento.
+      el.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse" && HOVER.matches) details(); });
+      el.addEventListener("pointerleave", hide);
+      el.addEventListener("focus", () => { if (el.matches(":focus-visible")) details(); });
+      el.addEventListener("blur", hide);
       markers.set(sig, new maplibregl.Marker({ element: el }).setLngLat(center).addTo(map));
       el.setAttribute("aria-label", label); // dopo addTo, che scrive "Map marker"
     }
@@ -511,19 +532,18 @@
     el.className = "pie";
     el.innerHTML = `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
       <circle cx="${r}" cy="${r}" r="${r}" class="bg"/>${paths}
-      <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" font-size="${Math.max(10, Math.round(r3 * 0.68))}">${NUM.format(total)}</text></svg>`;
+      <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" font-size="${Math.max(10, Math.round(r3 * 0.68))}">${UI.num(total)}</text></svg>`;
     return el;
   }
 
   function pieDetails(counts, tags, amb, para, total) {
-    const row = (sw, name, n) => `<tr><td>${sw}${name}</td><td class="n">${PCT.format(n / total)}</td><td class="n">${NUM.format(n)}</td></tr>`;
-    const m = counts.slice().sort((a, b) => b[1] - a[1])
-      .map(([t, n]) => row(`<span class="sw" style="background:${COLOR[t]}"></span>`, NAME[t], n)).join("");
-    const t = TAGS.filter(([k]) => tags[k])
-      .map(([k]) => row(`<span class="sw ring" style="border-color:${PIE_TAG_COLOR[k]}"></span>`, NAME[k], tags[k])).join("");
+    const row = (sw, name, n) => `<tr><td>${sw}${name}</td><td class="n">${PCT.format(n / total)}</td><td class="n">${UI.num(n)}</td></tr>`;
+    const m = counts.slice().sort((a, b) => b[1] - a[1]).map(([t, n]) => row(UI.swatch(COLOR[t], MARK[t]), NAME[t], n)).join("");
+    const t = TAGS.filter(([k]) => tags[k]).map(([k]) => row(UI.ring(TAG_COLOR[k], k), NAME[k], tags[k])).join("");
     const a = amb ? row(`<span class="sw halo"></span>`, "Ambigua", amb) : "";
-    return `<div class="pie-details"><b>${NUM.format(total - para)} farmacie, ${NUM.format(para)} parafarmacie</b><table>${m}
-      ${t || a ? `<tr class="sep"><td colspan="3"></td></tr>${t}${a}` : ""}</table>
+    const part = (name, rows) => (rows ? `<tr class="ring-name"><td colspan="3">Anello ${name}</td></tr>${rows}` : "");
+    return `<div class="pie-details"><b>${UI.num(total - para)} farmacie, ${UI.num(para)} parafarmacie</b>
+      <table>${part("esterno", m)}${part("medio", t)}${part("interno", a)}</table>
       <div class="hint">Clic per ingrandire</div></div>`;
   }
 
@@ -622,11 +642,12 @@
       .map((s) => `<span class="chip ${s}">${STATES[s].icon} ${counts[s]} ${counts[s] === 1 ? STATES[s].label.toLowerCase().replace("osm", "OSM") : STATES[s].many}</span>`).join("") : "";
     const none = '<span class="none">—</span>';
     const body = rows.map((r) => `<tr class="${r.st}" title="${STATES[r.st].label}">
-        <td class="st">${STATES[r.st].icon}</td><th>${wikiKey(r.k, r.ov ?? r.pv)}</th>
+        <th>${wikiKey(r.k, r.ov ?? r.pv)}</th>
         ${hasMin ? `<td>${r.pv == null ? none : breakable(r.pv)}</td>` : ""}
-        ${hasOsm ? `<td>${r.ov == null ? none : breakable(r.ov)}</td>` : ""}</tr>`).join("");
+        ${hasOsm ? `<td>${r.ov == null ? none : breakable(r.ov)}</td>` : ""}
+        <td class="st"><span aria-hidden="true">${STATES[r.st].icon}</span><span class="sr-only">${STATES[r.st].label}</span></td></tr>`).join("");
     return `${summary ? `<div class="chips">${summary}</div>` : ""}
-      <table class="diff-table"><tr><th></th><th>Tag</th>${hasMin ? "<th>Ministero</th>" : ""}${hasOsm ? "<th>OSM</th>" : ""}</tr>${body}</table>`;
+      <table class="diff-table"><tr><th>Tag</th>${hasMin ? "<th>Ministero</th>" : ""}${hasOsm ? "<th>OSM</th>" : ""}<th>Stato</th></tr>${body}</table>`;
   }
 
   function badges(d) {
@@ -647,7 +668,8 @@
       map.jumpTo({ center: at, zoom: Math.max(map.getZoom(), 16) });
       openPopup(f.properties.id, at);
     } catch (err) {
-      UI.notice(err.status === 404 ? "La farmacia del collegamento non c'è più" : UI.errorText(err), "Chiudi", () => UI.notice());
+      if (err.status === 404) UI.notice("La farmacia del collegamento non c'è più", "Chiudi", () => UI.notice());
+      else UI.dataError(err, () => openLinked(r));
     }
   }
 
@@ -681,9 +703,11 @@
       links.push(`<a href="${osm.url}" target="_blank" rel="noopener">OSM ${t}/${osm.id}</a>`);
       const idUrl = `https://www.openstreetmap.org/edit?editor=id&${t}=${osm.id}#${idHash({})}`;
       const add = `aggiungi ${n} tag ${n === 1 ? "mancante" : "mancanti"}`;
+      // Colorato solo se c'è qualcosa da sistemare.
+      const todo = n || (mim ? data.tag_status !== "ok" : data.note);
       editors.push(n
         ? `<button type="button" class="ed primary" data-open="${esc(idUrl)}" data-copy="${esc(tagText(missing))}" title="Apre iD e copia i tag mancanti, da incollare nella vista testo dei tag">iD: ${add}</button>`
-        : `<a class="ed primary" href="${esc(idUrl)}" target="_blank" rel="noopener">Modifica in iD</a>`);
+        : `<a class="ed${todo ? " primary" : ""}" href="${esc(idUrl)}" target="_blank" rel="noopener">Modifica in iD</a>`);
       editors.push(`<button type="button" class="ed" data-josm="${attr({ lat: osm.lat, lon: osm.lon, select: `${t}${osm.id}`,
         addtags: n ? josmTagParam(missing) : "" })}">${n ? `JOSM: ${add}` : "Apri in JOSM"}</button>`);
     } else if (mim) {
@@ -700,18 +724,18 @@
     }
     const cands = (data.candidates || []).map((c) =>
       `<li><a href="https://www.openstreetmap.org/${OSM_TYPE[c.osm_type]}/${c.osm_id}" target="_blank" rel="noopener">${OSM_TYPE[c.osm_type]}/${c.osm_id}</a>
-       · ${NUM.format(c.distance_m)} m${c.name ? ` · ${esc(c.name)}` : ""}${c.taken ? " · già abbinato a un'altra farmacia" : ""}</li>`).join("");
+       · ${UI.num(c.distance_m)} m${c.name ? ` · ${esc(c.name)}` : ""}${c.taken ? " · già abbinato a un'altra farmacia" : ""}</li>`).join("");
     const candTitle = data.ambiguous ? "Altri candidati OSM altrettanto plausibili" : "Oggetti OSM più vicini";
     const title = otags.name || all.name || KIND_NAME[data.kind];
     const sub = [KIND_NAME[data.kind], all["@tipologia"] && all["@tipologia"] !== "Ordinaria" ? all["@tipologia"] : null].filter(Boolean).join(" · ");
     const where = mim ? [address(all), all["@frazione"], [all["addr:postcode"], all["addr:city"], all["addr:province"] && `(${all["addr:province"]})`].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "";
     popup.setHTML(`<div class="popup">
-      <h3>${esc(title)} <span class="h-sub">${esc(sub)}</span></h3>
+      <h2>${esc(title)} <span class="h-sub">${esc(sub)}</span></h2>
       ${where ? `<div class="addr">${esc(where)}</div>` : ""}
       ${all.name && otags.name ? `<div class="muted">Nome nei dati del Ministero: ${esc(all.name)}</div>` : ""}
       ${all["@inizio_validita"] ? `<div class="muted">Autorizzazione valida dal ${fmtDay(all["@inizio_validita"])}</div>` : ""}
       <div class="badges">${badges(data)}</div>
-      <div>${DESC[data.match_type]}${data.distance_m != null ? ` · <b>${NUM.format(data.distance_m)} m</b> di distanza` : ""}</div>
+      <div>${DESC[data.match_type]}${data.distance_m != null ? ` · <b>${UI.num(data.distance_m)} m</b> di distanza` : ""}</div>
       ${noteHTML(data.note)}
       ${diff.dispensing?.[2] === "conflict" ? `<div class="warn">Per il Ministero è una ${KIND_NAME[data.kind].toLowerCase()}, su OSM no: controlla che siano lo stesso esercizio prima di aggiungere i codici.</div>` : ""}
       ${data.approx ? `<div class="warn">${osm ? "Il Ministero non ha una posizione precisa: sulla mappa è mostrata quella di OSM."
@@ -738,7 +762,7 @@
   function showCompleteness(c) {
     if (!c?.msal_total) return;
     const found = MATCH.reduce((n, [t]) => n + (/_only$/.test(t) ? 0 : c.counts?.[t] || 0), 0);
-    UI.setCompleteness(found, c.msal_total, "delle farmacie e parafarmacie è su OSM");
+    UI.setCompleteness(found, c.msal_total, "farmacie e parafarmacie su OSM");
   }
   async function loadStatus() {
     try {
@@ -754,8 +778,8 @@
       const ext = [...new Set(Object.values(s.msal?.extraction || {}).filter(Boolean))].map(fmtDay).join(" e ");
       const c = s.conflation || {}, unplaced = Object.values(c.unplaced || {}).reduce((a, b) => a + b, 0);
       UI.setStatus(state, text, `<div>Dati del Ministero del: ${esc(ext || "non caricati")}${s.msal?.source === "alltheplaces" ? " (tramite All The Places)" : ""}${s.msal?.counts
-        ? ` · ${NUM.format(s.msal.counts.farmacia)} farmacie, ${NUM.format(s.msal.counts.parafarmacia)} parafarmacie` : ""}</div>
-        ${unplaced ? `<div><a href="${esc(API)}/v1/unplaced" target="_blank" rel="noopener">${NUM.format(unplaced)} senza posizione</a>, non trovate su OSM: non sono sulla mappa</div>` : ""}
+        ? ` · ${UI.num(s.msal.counts.farmacia)} farmacie, ${UI.num(s.msal.counts.parafarmacia)} parafarmacie` : ""}</div>
+        ${unplaced ? `<div><a href="${esc(API)}/v1/unplaced" target="_blank" rel="noopener">${UI.num(unplaced)} senza posizione</a>, non trovate su OSM: non sono sulla mappa</div>` : ""}
         <div>Dati OSM aggiornati al: ${fmtDate(s.osm?.data_timestamp)}</div>
         <div>Confronto aggiornato ai dati OSM del: ${fmtDate(s.current_as_of || s.conflation?.built_at)}</div>
         <div>Ultimo ricalcolo: ${fmtDate(s.conflation?.built_at)}</div>
@@ -769,18 +793,21 @@
     try {
       const s = await (await fetch(`${API}/v1/stats`)).json();
       const set = (key, n) => {
-        if (legendItems[key]) legendItems[key].querySelector(".lg-n").textContent = NUM.format(n || 0);
+        if (legendItems[key]) legendItems[key].querySelector(".lg-n").textContent = UI.num(n || 0);
       };
       for (const [t] of MATCH) set("m:" + t, s.counts[t]);
       for (const [k] of KIND) set("k:" + k, s.kind_counts?.[k]);
       if (s.tag_counts) {
         const tc = s.tag_counts;
         for (const [t] of TAGS) set("t:" + t, t === "none" ? (s.counts.msal_only || 0) + (s.counts.osm_only || 0) : tc[t]);
-        ambRow.querySelector(".lg-n").textContent = NUM.format(s.ambiguous || 0);
+        ambRow.querySelector(".lg-n").textContent = UI.num(s.ambiguous || 0);
       }
     } catch (err) { /* i totali sono facoltativi */ }
   }
 
+  map.on("moveend", update);
+  update();
+  if (UI.linkedId) openLinked(UI.linkedId);
   loadStatus();
   loadStats();
   setInterval(() => { loadStatus(); loadStats(); }, 5 * 60 * 1000);

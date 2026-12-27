@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Farmacie · Quali mancano su OpenStreetMap</title>
+  <title>Farmacie: quali farmacie mancano su OSM</title>
   <meta name="description" content="Mappa delle farmacie e parafarmacie italiane del Ministero della Salute confrontate con OpenStreetMap: quali ci sono, quali mancano e quali tag sono da correggere.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://pharmacies.giope.re/">
   <meta property="og:site_name" content="giope.re">
   <meta property="og:locale" content="it_IT">
-  <meta property="og:title" content="Farmacie · Quali mancano su OpenStreetMap">
+  <meta property="og:title" content="Farmacie: quali farmacie mancano su OSM">
   <meta property="og:description" content="Mappa delle farmacie e parafarmacie italiane del Ministero della Salute confrontate con OpenStreetMap: quali ci sono, quali mancano e quali tag sono da correggere.">
   <meta property="og:image" content="https://pharmacies.giope.re/og.jpg">
   <meta property="og:image:width" content="1200">
@@ -19,7 +19,8 @@
   <script>/* Tema scelto su un sito di giope.re, altrimenti quello del sistema (vedi ui.js). */
     document.documentElement.dataset.theme = (document.cookie.match(/(?:^|; )giope_theme=(light|dark)/) || [])[1]
       || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
-  <link rel="stylesheet" href="maplibre-gl.css">
+  <link rel="preconnect" href="https://api.maptiler.com" crossorigin>
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
   <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -43,7 +44,7 @@
     </div>
   </aside>
 
-  <script src="maplibre-gl.js"></script>
+  <script src="vendor/maplibre-gl.js"></script>
   <script src="ui.js"></script>
   <script src="config.js"></script>
   <script src="app.js"></script>

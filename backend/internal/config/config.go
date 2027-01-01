@@ -23,6 +23,10 @@ type Config struct {
 	ATPLatestURL string
 	FallbackDays int
 
+	// Regione Lombardia's list, used for its positions. Empty URL: not used.
+	LombardiaURL           string
+	LombardiaCheckInterval int
+
 	// OpenStreetMap data comes from the OSM updater (github.com/giopera/osm-updater).
 	UpdaterURL           string
 	UpdaterToken         string
@@ -91,6 +95,9 @@ func Load() *Config {
 		MSALMinRatio:      envFloat("MSAL_MIN_RATIO", 0.8),
 		ATPLatestURL:      env("ATP_LATEST_URL", "https://data.alltheplaces.xyz/runs/latest.json"),
 		FallbackDays:      envInt("MSAL_FALLBACK_DAYS", 10),
+
+		LombardiaURL:           env("LOMBARDIA_URL", "https://www.dati.lombardia.it/resource/f77v-rpny.json"),
+		LombardiaCheckInterval: envInt("LOMBARDIA_CHECK_INTERVAL", 86400),
 
 		UpdaterURL:           env("UPDATER_URL", "http://osm-updater:8000"),
 		UpdaterToken:         env("UPDATER_TOKEN", ""),

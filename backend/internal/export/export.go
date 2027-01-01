@@ -155,7 +155,7 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (string, e
 		return "", err
 	}
 	rows, err := pool.Query(ctx, `SELECT id, match_type, ST_X(geom), ST_Y(geom), msal_ref, msal_tags, osm_type::text, osm_id,
-			osm_version, ST_X(osm_geom), ST_Y(osm_geom), osm_tags, distance_m, score, tag_status, ambiguous, kind, approx
+			osm_version, ST_X(osm_geom), ST_Y(osm_geom), osm_tags, distance_m, score, tag_status, ambiguous, kind, approx, position_source
 		FROM result ORDER BY id`)
 	if err != nil {
 		return "", err
@@ -167,6 +167,7 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (string, e
 			id, mtype         string
 			lon, lat          float64
 			pref, ot, tstatus *string
+			from              *string
 			ptags, otags      []byte
 			oid               *int64
 			over              *int32
@@ -176,7 +177,7 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (string, e
 			kind              string
 		)
 		if err := rows.Scan(&id, &mtype, &lon, &lat, &pref, &ptags, &ot, &oid, &over, &olon, &olat, &otags,
-			&dist, &score, &tstatus, &amb, &kind, &approx); err != nil {
+			&dist, &score, &tstatus, &amb, &kind, &approx, &from); err != nil {
 			return "", err
 		}
 		nid--
@@ -193,6 +194,9 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (string, e
 		}
 		if approx {
 			t.set("match:approx", "yes")
+		}
+		if from != nil {
+			t.set("match:position", *from)
 		}
 		if err := prefixed(t, "msal", ptags); err != nil {
 			return "", err

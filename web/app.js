@@ -24,7 +24,7 @@
     ["ref", "#065f46", "Trovata Per Codice", "OSM riporta il codice del Ministero (ref:msal), a qualsiasi distanza"],
     ["vat", "#0d9488", "Trovata Per Partita IVA", "OSM riporta la stessa partita IVA (ref:vatin), nelle vicinanze"],
     ["near", "#16a34a", "Trovata Vicino", "Farmacia su OSM entro 75 m"],
-    ["probable", "#0891b2", "Trovata Probabile", "Nome simile o stesso indirizzo entro 500 m (3 km se la posizione del Ministero è approssimativa), o senza nome su OSM entro 150 m"],
+    ["probable", "#0891b2", "Trovata Probabile", "Nome simile o stesso indirizzo entro 500 m (3 km se la posizione ufficiale è approssimativa), o senza nome su OSM entro 150 m"],
     ["msal_only", "#dc2626", "Solo Ministero", "Non trovata su OpenStreetMap"],
     ["osm_only", "#64748b", "Solo OSM", "Su OpenStreetMap, senza un codice attivo del Ministero abbinato"],
   ];
@@ -689,7 +689,9 @@
     // Solo i tag OSM: niente chiavi interne (@...) né l'indirizzo originale.
     const ptags = Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith("@") && k !== "addr:street_address"));
     const table = diffTable(ptags, otags, diff, !!mim, !!osm);
-    // Senza una posizione precisa del Ministero si usa quella di OSM.
+    // Posizione della Regione Lombardia (CC BY 4.0): serve a trovare la farmacia, non va copiata su OSM.
+    const regional = mim?.position_source === "lombardia";
+    // Senza una posizione ufficiale precisa si usa quella di OSM.
     const [lon, lat] = mim && !(data.approx && osm) ? [mim.lon, mim.lat] : [osm.lon, osm.lat];
     const links = [], editors = [];
     const attr = (o) => esc(JSON.stringify(o));
@@ -717,8 +719,9 @@
       if (data.approx) editors.push(`<button type="button" class="ed primary" data-copy="${esc(tagText(tags))}">Copia i tag</button>`);
       else {
         editors.push(`<button type="button" class="ed primary" data-open="${esc(`https://www.openstreetmap.org/edit?editor=id#${idHash({ map: `20/${lat}/${lon}` })}`)}"
-          data-copy="${esc(tagText(tags))}" title="Apre iD sul punto e copia i tag: aggiungi un punto e incollali nella vista testo dei tag">Aggiungi in iD con tutti i tag</button>`);
-        editors.push(`<button type="button" class="ed" data-josm="${attr({ lat, lon, addNode: josmTagParam(tags) })}">Aggiungi in JOSM con tutti i tag</button>`);
+          data-copy="${esc(tagText(tags))}" title="Apre iD sul punto e copia i tag: ${regional ? "metti il punto dove vedi la farmacia" : "aggiungi un punto"} e incollali nella vista testo dei tag">Aggiungi in iD con tutti i tag</button>`);
+        editors.push(regional ? `<button type="button" class="ed" data-josm="${attr({ lat, lon })}">Apri la zona in JOSM</button>`
+          : `<button type="button" class="ed" data-josm="${attr({ lat, lon, addNode: josmTagParam(tags) })}">Aggiungi in JOSM con tutti i tag</button>`);
       }
     } else {
       links.push(`<a href="https://www.openstreetmap.org/edit?editor=id#map=20/${lat}/${lon}" target="_blank" rel="noopener">Modifica in iD</a>`);
@@ -739,9 +742,11 @@
       <div>${DESC[data.match_type]}${data.distance_m != null ? ` · <b>${UI.num(data.distance_m)} m</b> di distanza` : ""}</div>
       ${noteHTML(data.note)}
       ${diff.dispensing?.[2] === "conflict" ? `<div class="warn">Per il Ministero è una ${KIND_NAME[data.kind].toLowerCase()}, su OSM no: controlla che siano lo stesso esercizio prima di aggiungere i codici.</div>` : ""}
-      ${data.approx ? `<div class="warn">${osm ? "Il Ministero non ha una posizione precisa: sulla mappa è mostrata quella di OSM."
-        : "Posizione approssimativa: il Ministero ha messo più farmacie nello stesso punto. Cerca l'indirizzo prima di aggiungerla."}</div>` : ""}
-      ${data.match_type === "msal_only" && !data.approx ? `<div class="muted">Controlla l'indirizzo prima di aggiungerla: le posizioni del Ministero non sono verificate.</div>` : ""}
+      ${data.approx ? `<div class="warn">${osm ? `${regional ? "La Regione Lombardia" : "Il Ministero"} non ha una posizione precisa: sulla mappa è mostrata quella di OSM.`
+        : `Posizione approssimativa: ${regional ? "la Regione Lombardia" : "il Ministero"} ha messo più farmacie nello stesso punto. Cerca l'indirizzo prima di aggiungerla.`}</div>` : ""}
+      ${data.match_type === "msal_only" && !data.approx ? `<div class="muted">${regional
+        ? "Posizione della Regione Lombardia: usala per trovare la farmacia, poi metti il punto dalle immagini aeree o sul posto, senza copiare le coordinate."
+        : "Controlla l'indirizzo prima di aggiungerla: le posizioni del Ministero non sono verificate."}</div>` : regional && !data.approx ? `<div class="muted">Posizione ufficiale della Regione Lombardia, più precisa di quella del Ministero.</div>` : ""}
       <div class="links">${links.join("")}</div>
       ${editors.length ? `<div class="editors">${editors.join("")}</div>` : ""}
       ${table}
@@ -780,6 +785,7 @@
       const c = s.conflation || {}, unplaced = Object.values(c.unplaced || {}).reduce((a, b) => a + b, 0);
       UI.setStatus(state, text, `<div>Dati del Ministero del: ${esc(ext || "non caricati")}${s.msal?.source === "alltheplaces" ? " (tramite All The Places)" : ""}${s.msal?.counts
         ? ` · ${UI.num(s.msal.counts.farmacia)} farmacie, ${UI.num(s.msal.counts.parafarmacia)} parafarmacie` : ""}</div>
+        ${s.lombardia?.updated && c.lombardia?.positions ? `<div>Posizioni della Regione Lombardia del: ${esc(fmtDay(s.lombardia.updated))} · ${UI.num(c.lombardia.positions)} farmacie</div>` : ""}
         ${unplaced ? `<div><a href="${esc(API)}/v1/unplaced" target="_blank" rel="noopener">${UI.num(unplaced)} senza posizione</a>, non trovate su OSM: non sono sulla mappa</div>` : ""}
         <div>Dati OSM aggiornati al: ${fmtDate(s.osm?.data_timestamp)}</div>
         <div>Confronto aggiornato ai dati OSM del: ${fmtDate(s.current_as_of || s.conflation?.built_at)}</div>

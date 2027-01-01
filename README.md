@@ -44,6 +44,20 @@ addresses (the centre of a town), and about 1,900 have none. The first are marke
 and the page does not offer to add them at that point. The second can only be matched by
 code or VAT number; the ones left are listed by `/v1/unplaced`.
 
+**Lombardy.** Regione Lombardia publishes its own list,
+[Elenco Completo Farmacie](https://www.dati.lombardia.it/d/f77v-rpny) (ARIA, about 3,050 pharmacies,
+refreshed monthly, no parapharmacies). Its positions are much better: on the pharmacies found on OSM by
+code, half are within 13 m of the OSM object, against about 850 m for the Ministry's. The
+worker checks it once a day (`LOMBARDIA_CHECK_INTERVAL`) and the comparison uses its positions in
+place of the Ministry's. Its codes are its own, so `conflate/region.go` joins the two lists by VAT
+number, town and address, and only when one choice is left on both sides (about 96 %). When OSM has the
+same name or address near the Ministry's position and not near the region's, the Ministry's
+is kept. `position_source` says which one a shop has. Set `LOMBARDIA_URL=` (empty) to turn it off.
+
+The licence is CC BY 4.0 according to [dati.gov.it](https://www.dati.gov.it) (the region's portal states
+none). Comparing is fine, but copying into OSM needs a waiver, so the page never offers to
+create a point at one of these positions.
+
 ## OSM tags from the Ministry
 
 | Tag | From |
@@ -87,7 +101,7 @@ All endpoints are read-only and return JSON with ETag caching and gzip. `GET /do
 | `GET /v1/stations/{id}` | Full record (`msal:<ref:msal>` or `osm:n123`): both sets of tags, differences, candidates. |
 | `GET /v1/unplaced` | Shops without coordinates and not found on OSM. |
 | `GET /v1/stats?by=match_type\|region` | Counts per match type, or per region. |
-| `GET /v1/status` | Ministry extraction, OSM feed state, last rebuild, errors and warnings. |
+| `GET /v1/status` | Ministry extraction, Lombardy's list, OSM feed state, last rebuild, errors and warnings. |
 | `GET /v1/dumps/latest.osm.pbf` | The latest comparison as an OSM PBF (`msal:*`, `osm:*`, `match:*` tags). |
 
 ## Running the API (Docker)

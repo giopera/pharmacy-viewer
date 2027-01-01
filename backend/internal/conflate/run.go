@@ -22,6 +22,7 @@ type msalRow struct {
 	hasGeom  bool
 	approx   bool
 	lon, lat float64
+	from     string // FromMinistry or FromLombardia
 	tags     Tags
 }
 
@@ -67,6 +68,7 @@ type outRow struct {
 	ambiguous   bool
 	kind        string
 	approx      bool
+	from        *string
 	note        map[string]any
 	lon, lat    float64
 	msalRef     *string
@@ -130,12 +132,32 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (Stats, er
 		if r.tags == nil {
 			r.tags = Tags{}
 		}
+		if r.hasGeom {
+			r.from = FromMinistry
+		}
 		msal[ref] = r
 		msalOrder = append(msalOrder, ref)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+
+	var region []RegionShop
+	if cfg.LombardiaURL != "" {
+		rows, err = pool.Query(ctx, "SELECT code, vat, street, city, province, lon, lat FROM lombardia_station ORDER BY code")
+		if err != nil {
+			return nil, err
+		}
+		var s RegionShop
+		if _, err := pgx.ForEachRow(rows, []any{&s.Code, &s.VAT, &s.Street, &s.City, &s.Province, &s.Lon, &s.Lat}, func() error {
+			region = append(region, s)
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+	}
+	joined := joinRegion(region, msal)
+	before := place(msal, joined)
 
 	osm := map[OSMKey]osmRow{}
 	var osmOrder []OSMKey
@@ -194,25 +216,52 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (Stats, er
 	// VAT number at any distance.
 	radii := Radii{Near: cfg.NearRadiusM, Match: cfg.MatchRadiusM, Approx: cfg.ApproxRadiusM, VAT: cfg.VATRadiusM}
 	const deg = 1.6 / 111_320 // degrees per metre for the bbox prefilter, generous for longitude at 47°N
+	var refs []string
+	var lons, lats, within []float64
+	var alts []bool
+	ask := func(ref string, m msalRow, alt bool) {
+		if m.hasGeom {
+			refs, lons, lats, alts = append(refs, ref), append(lons, m.lon), append(lats, m.lat), append(alts, alt)
+			if m.approx {
+				within = append(within, cfg.ApproxRadiusM)
+			} else {
+				within = append(within, cfg.MatchRadiusM)
+			}
+		}
+	}
+	for _, ref := range msalOrder {
+		ask(ref, msal[ref], false)
+		ask(ref, before[ref], true)
+	}
 	rows, err = pool.Query(ctx, `
-		SELECT p.ref, o.osm_type::text, o.osm_id, ST_Distance(p.geom::geography, o.geom::geography) AS d
-		FROM (SELECT ref, geom, CASE WHEN approx THEN $2::float8 ELSE $1::float8 END AS radius
-		      FROM msal_station WHERE geom IS NOT NULL) p
-		JOIN osm_station o ON o.geom && ST_Expand(p.geom, p.radius * $3::float8)
+		WITH p AS MATERIALIZED (
+			SELECT ref, alt, ST_SetSRID(ST_MakePoint(lon, lat), 4326) AS geom, radius
+			FROM unnest($1::text[], $2::float8[], $3::float8[], $4::float8[], $5::boolean[]) AS u(ref, lon, lat, radius, alt))
+		SELECT p.ref, p.alt, o.osm_type::text, o.osm_id, ST_Distance(p.geom::geography, o.geom::geography) AS d
+		FROM p JOIN osm_station o ON o.geom && ST_Expand(p.geom, p.radius * $6::float8)
 		WHERE ST_DWithin(p.geom::geography, o.geom::geography, p.radius)
-		ORDER BY p.ref, o.osm_type, o.osm_id`, cfg.MatchRadiusM, cfg.ApproxRadiusM, deg) // ties are broken the same way every run
+		ORDER BY p.ref, p.alt, o.osm_type, o.osm_id`, refs, lons, lats, within, alts, deg) // ties are broken the same way every run
 	if err != nil {
 		return nil, err
 	}
 	byMSAL := map[string][]*Cand{}
-	have := map[string]map[OSMKey]bool{}
-	addCand := func(ref string, k OSMKey, d float64) {
-		if have[ref][k] {
+	type pair struct {
+		ref string
+		osm OSMKey
+		alt bool
+	}
+	have := map[pair]bool{}
+	addCand := func(ref string, k OSMKey, d float64, alt bool) {
+		key := pair{ref, k, alt}
+		if have[key] {
 			return
 		}
 		m, o := msal[ref], osm[k]
+		if alt {
+			m = before[ref]
+		}
 		c := &Cand{MSAL: ref, OSM: k, Dist: d, Sim: Similarity(m.tags, o.tags), Ref: RefIDs(o.tags)[ref],
-			VAT: sameVAT(m.tags, o.tags), Approx: m.vague(), Pharmacy: IsPharmacy(o.tags)}
+			VAT: sameVAT(m.tags, o.tags), Approx: m.vague(), Pharmacy: IsPharmacy(o.tags), Alt: alt}
 		if owned[k] && !c.Ref {
 			return
 		}
@@ -220,20 +269,18 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (Stats, er
 		c.KindOK = !explicit || kind == m.kind
 		c.Score = ScorePair(*c, radii)
 		byMSAL[ref] = append(byMSAL[ref], c)
-		if have[ref] == nil {
-			have[ref] = map[OSMKey]bool{}
-		}
-		have[ref][k] = true
+		have[key] = true
 	}
 	for rows.Next() {
 		var ref string
 		var k OSMKey
 		var d float64
-		if err := rows.Scan(&ref, &k.Type, &k.ID, &d); err != nil {
+		var alt bool
+		if err := rows.Scan(&ref, &alt, &k.Type, &k.ID, &d); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		addCand(ref, k, d)
+		addCand(ref, k, d, alt)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -250,7 +297,7 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (Stats, er
 			if m.hasGeom {
 				d = haversine(m.lon, m.lat, osm[k].lon, osm[k].lat)
 			}
-			addCand(ref, k, d)
+			addCand(ref, k, d, false)
 		}
 	}
 	closed := map[string]*string{}
@@ -297,10 +344,13 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (Stats, er
 		var close []*Cand
 		if mtype == "near" || mtype == "probable" {
 			for _, o := range byMSAL[c.MSAL] {
-				if o != c && !usedOSM[o.OSM] && math.Abs(o.Score-c.Score) < 0.02 && Classify(*o, radii) != "" {
+				if o != c && o.OSM != c.OSM && !usedOSM[o.OSM] && math.Abs(o.Score-c.Score) < 0.02 && Classify(*o, radii) != "" {
 					close = append(close, o)
 				}
 			}
+		}
+		if c.Alt { // OSM agrees with the Ministry, not with the region
+			msal[c.MSAL] = before[c.MSAL]
 		}
 		usedMSAL[c.MSAL] = true
 		usedOSM[c.OSM] = true
@@ -333,6 +383,9 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (Stats, er
 		if r.msalRef != nil {
 			p := msal[*r.msalRef]
 			r.kind, r.approx = p.kind, p.vague()
+			if p.from != "" {
+				r.from = &p.from
+			}
 			// An approximate position is not worth an arrow to the OSM object.
 			if !r.approx || r.okey == nil {
 				r.plon, r.plat = &p.lon, &p.lat
@@ -395,7 +448,7 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (Stats, er
 		// Nearest (unassigned or not) OSM objects as a hint for mappers.
 		var near []*Cand
 		for _, c := range byMSAL[ref] {
-			if c.Dist <= cfg.MatchRadiusM {
+			if c.Dist <= cfg.MatchRadiusM && !c.Alt {
 				near = append(near, c)
 			}
 		}
@@ -449,6 +502,7 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (Stats, er
 		"counts": counts, "tag_counts": tagCounts, "ambiguous": nAmbiguous,
 		"kind_counts": kindCounts, "approx": nApprox, "unplaced": unplaced, "osm_only_notes": notes,
 		"msal_total": len(msal), "osm_total": len(osm),
+		"lombardia": map[string]int{"shops": len(region), "joined": len(joined), "positions": len(before)},
 	}
 	dirtyAt, _ := pyval.Float(dirty["at"])
 
@@ -456,7 +510,7 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (Stats, er
 		if _, err := tx.Exec(ctx, `CREATE TEMP TABLE result_in (
 			id text, match_type text, tag_status text, ambiguous boolean, kind text, approx boolean, note jsonb, lon float8, lat float8,
 			msal_ref text, plon float8, plat float8, msal_tags jsonb, osm_type text, osm_id bigint, osm_version integer,
-			olon float8, olat float8, osm_tags jsonb, distance_m real, score real, diff jsonb, candidates jsonb
+			olon float8, olat float8, osm_tags jsonb, distance_m real, score real, diff jsonb, candidates jsonb, position_source text
 		) ON COMMIT DROP`); err != nil {
 			return err
 		}
@@ -479,23 +533,23 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (Stats, er
 			src[i] = []any{r.id, r.mtype, r.tagStatus, r.ambiguous, r.kind, r.approx, jsonOrNil(r.note, r.note == nil), r.lon, r.lat, r.msalRef, r.plon, r.plat,
 				jsonOrNil(r.ptags, r.ptags == nil), ot, oid, r.version, r.olon, r.olat,
 				jsonOrNil(r.otags, r.otags == nil), dist, score,
-				jsonOrNil(r.diff, r.diff == nil), jsonOrNil(r.cands, r.cands == nil)}
+				jsonOrNil(r.diff, r.diff == nil), jsonOrNil(r.cands, r.cands == nil), r.from}
 		}
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"result_in"}, []string{"id", "match_type", "tag_status", "ambiguous", "kind", "approx", "note",
 			"lon", "lat", "msal_ref", "plon", "plat", "msal_tags", "osm_type", "osm_id", "osm_version", "olon", "olat",
-			"osm_tags", "distance_m", "score", "diff", "candidates"}, pgx.CopyFromRows(src)); err != nil {
+			"osm_tags", "distance_m", "score", "diff", "candidates", "position_source"}, pgx.CopyFromRows(src)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM result"); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO result (id, match_type, tag_status, ambiguous, kind, approx, note, geom, msal_ref, msal_geom,
-				msal_tags, osm_type, osm_id, osm_version, osm_geom, osm_tags, distance_m, score, diff, candidates, generation)
+				msal_tags, osm_type, osm_id, osm_version, osm_geom, osm_tags, distance_m, score, diff, candidates, position_source, generation)
 			SELECT id, match_type, tag_status, ambiguous, kind, approx, note, ST_SetSRID(ST_MakePoint(lon, lat), 4326), msal_ref,
 				CASE WHEN plon IS NOT NULL THEN ST_SetSRID(ST_MakePoint(plon, plat), 4326) END, msal_tags,
 				osm_type, osm_id, osm_version,
 				CASE WHEN olon IS NOT NULL THEN ST_SetSRID(ST_MakePoint(olon, olat), 4326) END, osm_tags,
-				distance_m, score, diff, candidates, $1
+				distance_m, score, diff, candidates, position_source, $1
 			FROM result_in`, gen); err != nil {
 			return err
 		}

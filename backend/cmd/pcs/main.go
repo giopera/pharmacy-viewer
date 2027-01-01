@@ -4,6 +4,7 @@
 //	pcs serve                          HTTP API on LISTEN_ADDR (default :8000)
 //	pcs worker [--once]                job loop: MSAL import, comparison, export
 //	pcs worker msal                   download and import the Ministry's lists now
+//	pcs worker lombardia               download and import Lombardy's positions now
 //	pcs worker osm-feed                register the OSM feed again and show its state
 //	pcs worker streets                 look up the street names now
 //	pcs worker conflate|export         rebuild the comparison / write a PBF snapshot now
@@ -29,13 +30,14 @@ import (
 	"github.com/giopera/pharmacy-viewer/backend/internal/conflate"
 	"github.com/giopera/pharmacy-viewer/backend/internal/db"
 	"github.com/giopera/pharmacy-viewer/backend/internal/export"
+	"github.com/giopera/pharmacy-viewer/backend/internal/lombardia"
 	"github.com/giopera/pharmacy-viewer/backend/internal/msal"
 	"github.com/giopera/pharmacy-viewer/backend/internal/osmfeed"
 	"github.com/giopera/pharmacy-viewer/backend/internal/street"
 	"github.com/giopera/pharmacy-viewer/backend/internal/worker"
 )
 
-const usage = `usage: pcs serve | pcs worker [--once] [loop|msal|osm-feed|streets|conflate|export] | pcs import FARMACIE PARAFARMACIE | pcs healthcheck`
+const usage = `usage: pcs serve | pcs worker [--once] [loop|msal|lombardia|osm-feed|streets|conflate|export] | pcs import FARMACIE PARAFARMACIE | pcs healthcheck`
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
@@ -123,7 +125,7 @@ func runWorker(ctx context.Context, args []string) error {
 		switch a {
 		case "--once":
 			once = true
-		case "loop", "msal", "osm-feed", "streets", "conflate", "export":
+		case "loop", "msal", "lombardia", "osm-feed", "streets", "conflate", "export":
 			cmd = a
 		default:
 			return fmt.Errorf("unknown worker argument %q\n%s", a, usage)
@@ -144,6 +146,9 @@ func runWorker(ctx context.Context, args []string) error {
 	switch cmd {
 	case "msal":
 		_, err = msal.Run(ctx, cfg, pool, true)
+		return err
+	case "lombardia":
+		_, err = lombardia.Run(ctx, cfg, pool, true)
 		return err
 	case "streets":
 		n, err := street.Run(ctx, cfg, pool)

@@ -29,7 +29,7 @@ import (
 )
 
 // Version of the API, reported by / and /v1/status.
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 //go:embed openapi.json
 var openapiJSON []byte
@@ -597,6 +597,7 @@ func (s *Server) station(w http.ResponseWriter, r *http.Request) {
 		id, mtype                 string
 		x, y                      float64
 		pref, ot, extr, tstatus   *string
+		from                      *string
 		px, py, ox, oy            *float64
 		ptags, otags, diff, cands []byte
 		note                      []byte
@@ -612,10 +613,10 @@ func (s *Server) station(w http.ResponseWriter, r *http.Request) {
 		SELECT r.id, r.match_type, ST_X(r.geom), ST_Y(r.geom), r.msal_ref, ST_X(r.msal_geom), ST_Y(r.msal_geom),
 		       COALESCE(p.tags, r.msal_tags), r.osm_type::text, r.osm_id, r.osm_version, ST_X(r.osm_geom), ST_Y(r.osm_geom), r.osm_tags,
 		       r.distance_m, r.score, r.diff, r.candidates, p.first_seen, p.last_seen, p.extraction,
-		       r.tag_status, r.ambiguous, r.kind, r.approx, r.note
+		       r.tag_status, r.ambiguous, r.kind, r.approx, r.note, r.position_source
 		FROM result r LEFT JOIN msal_station p ON p.ref = r.msal_ref WHERE r.id = $1`, r.PathValue("id")).
 		Scan(&id, &mtype, &x, &y, &pref, &px, &py, &ptags, &ot, &oid, &over, &ox, &oy, &otags, &dist, &score, &diff,
-			&cands, &firstSeen, &lastSeen, &extr, &tstatus, &amb, &kind, &approx, &note)
+			&cands, &firstSeen, &lastSeen, &extr, &tstatus, &amb, &kind, &approx, &note, &from)
 	if errors.Is(err, pgx.ErrNoRows) {
 		w.Header().Del("ETag")
 		w.Header().Del("Cache-Control")
@@ -629,7 +630,7 @@ func (s *Server) station(w http.ResponseWriter, r *http.Request) {
 	var mim, osm any
 	if pref != nil && *pref != "" {
 		mim = map[string]any{"ref": *pref, "lon": px, "lat": py, "tags": rawJSON(ptags),
-			"first_seen": isoPtr(firstSeen), "last_seen": isoPtr(lastSeen), "extraction": extr}
+			"first_seen": isoPtr(firstSeen), "last_seen": isoPtr(lastSeen), "extraction": extr, "position_source": from}
 	}
 	if ot != nil && *ot != "" {
 		osm = map[string]any{"type": *ot, "id": oid, "version": over, "lon": ox, "lat": oy, "tags": rawJSON(otags),
@@ -829,9 +830,10 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		current = osm["timestamp"]
 	}
 	writeJSON(w, r, 200, map[string]any{
-		"version": Version,
-		"ok":      len(errs) == 0 && present("conflation") && osm["feed_status"] == "ready",
-		"msal":    val("msal"),
+		"version":   Version,
+		"ok":        len(errs) == 0 && present("conflation") && osm["feed_status"] == "ready",
+		"msal":      val("msal"),
+		"lombardia": val("lombardia"),
 		"osm": map[string]any{"data_timestamp": osm["timestamp"], "granularity": osm["granularity"],
 			"sequence": osm["sequence"], "bootstrap_at": osm["bootstrap_at"],
 			"feed": osm["feed"], "feed_status": osm["feed_status"]},

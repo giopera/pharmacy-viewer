@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PCS API (Pharmacies Completeness Status)",
-    "version": "0.1.0",
-    "description": "Comparison of the Italian pharmacies and parapharmacies (Ministero della Salute open data, IODL 2.0) with OpenStreetMap (ODbL)."
+    "version": "0.2.0",
+    "description": "Comparison of the Italian pharmacies and parapharmacies (Ministero della Salute open data, IODL 2.0; positions in Lombardy by Regione Lombardia, CC BY 4.0) with OpenStreetMap (ODbL)."
   },
   "paths": {
     "/v1/stations": {

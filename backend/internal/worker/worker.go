@@ -21,6 +21,7 @@ import (
 	"github.com/giopera/pharmacy-viewer/backend/internal/conflate"
 	"github.com/giopera/pharmacy-viewer/backend/internal/db"
 	"github.com/giopera/pharmacy-viewer/backend/internal/export"
+	"github.com/giopera/pharmacy-viewer/backend/internal/lombardia"
 	"github.com/giopera/pharmacy-viewer/backend/internal/msal"
 	"github.com/giopera/pharmacy-viewer/backend/internal/osmfeed"
 	"github.com/giopera/pharmacy-viewer/backend/internal/pyval"
@@ -148,6 +149,19 @@ func (w *Worker) Step(ctx context.Context) error {
 	if due && w.runJob(ctx, "msal", func() error { _, err := msal.Run(ctx, cfg, w.pool, false); return err }) {
 		if err := db.SetState(ctx, w.pool, "msal.checked_at", pyval.Epoch()); err != nil {
 			return err
+		}
+	}
+
+	// Lombardy's positions.
+	if cfg.LombardiaURL != "" {
+		due, err := w.due(ctx, "lombardia.checked_at", cfg.LombardiaCheckInterval)
+		if err != nil {
+			return err
+		}
+		if due && w.runJob(ctx, "lombardia", func() error { _, err := lombardia.Run(ctx, cfg, w.pool, false); return err }) {
+			if err := db.SetState(ctx, w.pool, "lombardia.checked_at", pyval.Epoch()); err != nil {
+				return err
+			}
 		}
 	}
 

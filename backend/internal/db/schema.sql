@@ -33,6 +33,18 @@ CREATE TABLE IF NOT EXISTS msal_closed (
     closed_on date
 );
 
+-- Regione Lombardia's own list, used for its positions. Its codes are not the
+-- Ministry's: the comparison joins the two lists by VAT number and address.
+CREATE TABLE IF NOT EXISTS lombardia_station (
+    code     text PRIMARY KEY,
+    vat      text NOT NULL,
+    street   text NOT NULL,
+    city     text NOT NULL,
+    province text NOT NULL,
+    lon      float8 NOT NULL,
+    lat      float8 NOT NULL
+);
+
 -- OSM pharmacies: the view osm_station over the OSM updater's feed
 -- (osm_feeds.<name>) is created by osmfeed.EnsureView once the feed exists.
 
@@ -61,6 +73,8 @@ CREATE TABLE IF NOT EXISTS result (
     candidates  jsonb,
     generation  integer NOT NULL
 );
+-- Where the official position comes from: ministero or lombardia.
+ALTER TABLE result ADD COLUMN IF NOT EXISTS position_source text;
 CREATE INDEX IF NOT EXISTS result_geom_idx ON result USING gist (geom);
 CREATE INDEX IF NOT EXISTS result_type_idx ON result (match_type);
 CREATE INDEX IF NOT EXISTS result_tag_idx ON result (tag_status);

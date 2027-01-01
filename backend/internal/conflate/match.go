@@ -24,7 +24,9 @@
 //	conflict   at least one tag is present on both sides with different values.
 //
 // Kind: farmacia or parafarmacia. ambiguous: another OSM object is an almost
-// equally good candidate. approx: the Ministry has no exact position.
+// equally good candidate. approx: there is no exact official position. The
+// positions are the Ministry's, or Regione Lombardia's where it has the shop
+// (region.go).
 package conflate
 
 import (
@@ -52,7 +54,7 @@ const (
 
 // ModelVersion: bump when the meaning of the result table changes; the worker
 // then rebuilds the comparison on start-up instead of waiting for new data.
-const ModelVersion = 1
+const ModelVersion = 2
 
 func splitValues(v any) []string {
 	var out []string
@@ -332,10 +334,13 @@ type Cand struct {
 	Dist     float64
 	Sim      *float64
 	Ref, VAT bool
-	Approx   bool // the Ministry's position is approximate or missing
+	Approx   bool // the Ministry's position is approximate or missing (the official one, whatever its source)
 	KindOK   bool // false: OSM says it is the other kind
 	Pharmacy bool // false: a shop=chemist
-	Score    float64
+	// Alt: measured from the Ministry's position of a shop placed by the
+	// region's. It counts only with the same VAT number, name or address.
+	Alt   bool
+	Score float64
 }
 
 type OSMKey struct {
@@ -368,6 +373,9 @@ func ScorePair(c Cand, r Radii) float64 {
 	if !c.KindOK {
 		s -= 0.3
 	}
+	if c.Alt {
+		s -= 0.2
+	}
 	return pyval.Round(s, 4)
 }
 
@@ -375,6 +383,8 @@ func ScorePair(c Cand, r Radii) float64 {
 func Classify(c Cand, r Radii) string {
 	alike := c.Sim != nil && *c.Sim >= 0.5
 	switch {
+	case c.Alt && !alike && !c.VAT:
+		return ""
 	case c.Ref:
 		return "ref"
 	case c.VAT && (c.KindOK || alike) && (c.Dist < 0 || c.Dist <= r.VAT || c.Approx && c.Dist <= 5*r.Approx):
@@ -385,7 +395,7 @@ func Classify(c Cand, r Radii) string {
 		if alike && c.Dist <= r.Approx {
 			return "probable"
 		}
-	case c.Dist <= r.Near:
+	case c.Dist <= r.Near && !c.Alt:
 		return "near"
 	case alike && c.Dist <= r.Match, c.Sim == nil && c.Dist <= 2*r.Near:
 		return "probable"

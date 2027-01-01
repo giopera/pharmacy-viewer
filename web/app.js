@@ -103,14 +103,14 @@
   ambRow.type = "button";
   ambRow.className = "lg-item lg-switch";
   ambRow.setAttribute("role", "switch");
-  ambRow.innerHTML = `<span class="swatch halo"></span><span class="name">Solo Ambigue</span><span class="lg-n"></span><span class="tip">${AMB_DESC}. Negli aggregati: anello interno</span>`;
+  ambRow.innerHTML = `<span class="swatch halo"></span><span class="name">Solo Ambigue</span><span class="lg-n"></span><span class="tip">${AMB_DESC}. Negli aggregati: Anello Interno</span>`;
   const showSwitch = () => ambRow.setAttribute("aria-checked", String(!enabled.has("a:0")));
   showSwitch();
   ambRow.addEventListener("click", () => { toggle("a:0", !enabled.has("a:0")); showSwitch(); });
   updateFilteredBadge();
 
-  legendGroup("Abbinamento", { ring: "anello esterno", scope: "in Italia" }, "m:", MATCH, (t, c) => UI.swatch(c, MARK[t]));
-  legendGroup("Tag", { ring: "anello medio" }, "t:", TAGS, (t, c) => UI.ring(c, t));
+  legendGroup("Abbinamento", { ring: "Anello Esterno", scope: "in Italia" }, "m:", MATCH, (t, c) => UI.swatch(c, MARK[t]));
+  legendGroup("Tag", { ring: "Anello Medio" }, "t:", TAGS, (t, c) => UI.ring(c, t));
   // Chiuso alla prima visita: così le altre voci stanno tutte in una finestra alta 800 px.
   legendGroup("Tipo", { open: false }, "k:", KIND, (t, c) => `<span class="swatch ${t}" style="background:${c}"></span>`);
   legendEl.append(ambRow);
@@ -543,7 +543,7 @@
     const a = amb ? row(`<span class="sw halo"></span>`, "Ambigua", amb) : "";
     const part = (name, rows) => (rows ? `<tr class="ring-name"><td colspan="3">Anello ${name}</td></tr>${rows}` : "");
     return `<div class="pie-details"><b>${UI.num(total - para)} farmacie, ${UI.num(para)} parafarmacie</b>
-      <table>${part("esterno", m)}${part("medio", t)}${part("interno", a)}</table>
+      <table>${part("Esterno", m)}${part("Medio", t)}${part("Interno", a)}</table>
       <div class="hint">Clic per ingrandire</div></div>`;
   }
 
